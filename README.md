@@ -8,7 +8,7 @@ A mobile-first store accountant for sales, purchases, inventory, contacts, and d
 npm run dev
 ```
 
-The app starts in a functional local demo mode, saved in browser storage for convenience. For durable, authenticated multi-device data, create a Supabase project, apply the migration in `supabase/migrations`, and copy `.env.example` to `.env.local` with your public project credentials.
+The app starts empty. Add your own products, contacts, purchases, sales, and accounting entries. For durable, authenticated multi-device data, create a Supabase project, apply the migration in `supabase/migrations`, and copy `.env.example` to `.env.local` with your public project credentials.
 
 ## Deploy to Vercel
 

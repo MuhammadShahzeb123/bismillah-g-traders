@@ -58,42 +58,11 @@ const currency = new Intl.NumberFormat("en-PK", {
   maximumFractionDigits: 0,
 });
 
-const initialProducts = [
-  { id: "p-1", name: "Product Alpha", sku: "SKU-001", unit: "pcs", price: 180, cost: 132, stock: 31, reorder: 12, supplier: "Supplier North" },
-  { id: "p-2", name: "Product Beta", sku: "SKU-002", unit: "pcs", price: 865, cost: 711, stock: 9, reorder: 10, supplier: "Supplier West" },
-  { id: "p-3", name: "Product Gamma", sku: "SKU-003", unit: "pcs", price: 1190, cost: 956, stock: 22, reorder: 8, supplier: "Supplier Central" },
-  { id: "p-4", name: "Product Delta", sku: "SKU-004", unit: "pcs", price: 345, cost: 296, stock: 43, reorder: 15, supplier: "Supplier East" },
-  { id: "p-5", name: "Product Epsilon", sku: "SKU-005", unit: "pcs", price: 145, cost: 106, stock: 7, reorder: 10, supplier: "Supplier West" },
-];
-
-const initialSales = [
-  { id: "SAL-1048", customer: "Walk-in customer", amount: 2840, status: "Paid", method: "Cash", time: "10:42 AM" },
-  { id: "SAL-1047", customer: "Areeba Malik", amount: 1190, status: "Due", method: "Credit", time: "10:18 AM" },
-  { id: "SAL-1046", customer: "Walk-in customer", amount: 690, status: "Paid", method: "Card", time: "9:56 AM" },
-  { id: "SAL-1045", customer: "Rana General Store", amount: 4560, status: "Paid", method: "Bank", time: "9:41 AM" },
-];
-
-const initialPurchases = [
-  { id: "PUR-308", supplier: "Supplier East", amount: 18420, status: "Due", date: "Today" },
-  { id: "PUR-307", supplier: "Supplier North", amount: 6720, status: "Paid", date: "Yesterday" },
-  { id: "PUR-306", supplier: "Supplier Central", amount: 14340, status: "Paid", date: "18 Jul" },
-];
-
-const initialJournals = [
-  { id: "JV-672", date: "20 Jul", memo: "Sales invoice SAL-1048", debit: 2840, credit: 2840, state: "Posted" },
-  { id: "JV-671", date: "20 Jul", memo: "Cash expense - shop electricity", debit: 5400, credit: 5400, state: "Posted" },
-  { id: "JV-670", date: "19 Jul", memo: "Purchase invoice PUR-307", debit: 6720, credit: 6720, state: "Posted" },
-  { id: "JV-669", date: "18 Jul", memo: "Customer payment received", debit: 8500, credit: 8500, state: "Posted" },
-];
-
-const initialContacts = [
-  { id: "c-1", name: "Areeba Malik", phone: "0301 808 1680", balance: 1190, type: "Customer" },
-  { id: "c-2", name: "Rana General Store", phone: "0321 731 5142", balance: 6420, type: "Customer" },
-  { id: "c-3", name: "Nadeem Mart", phone: "0307 487 2298", balance: 0, type: "Customer" },
-  { id: "c-4", name: "Supplier North", phone: "0300 111 2200", balance: 0, type: "Supplier" },
-  { id: "c-5", name: "Supplier East", phone: "0300 222 3300", balance: 18420, type: "Supplier" },
-  { id: "c-6", name: "Supplier West", phone: "0300 333 4400", balance: 6180, type: "Supplier" },
-];
+const initialProducts = [];
+const initialSales = [];
+const initialPurchases = [];
+const initialJournals = [];
+const initialContacts = [];
 
 const nav = [
   { id: "overview", label: "Overview", icon: Home24Regular },
@@ -155,7 +124,7 @@ function RecordsTable({ rows, type = "sale" }) {
         <Text>Reference</Text><Text>{type === "journal" ? "Details" : type === "sale" ? "Customer" : "Supplier"}</Text><Text>{type === "journal" ? "Date" : type === "sale" ? "Payment" : "Date"}</Text><Text>Amount</Text><Text>Status</Text>
       </div>
       <div className="table-body">
-        {rows.map((row) => (
+        {!rows.length ? <EmptyState icon={DocumentBulletList24Regular} title="Nothing recorded yet" description="Your entries will appear here after you add them." /> : rows.map((row) => (
           <div className="table-row table-grid" key={row.id}>
             <strong>{row.id}</strong>
             <Text>{type === "journal" ? row.memo : type === "sale" ? row.customer : row.supplier}</Text>
@@ -185,18 +154,17 @@ function Dashboard({ sales, products, onSell, onAddProduct, onAddExpense, setVie
       <div className="metrics-grid">
         <Metric label="Today's sales" value={money(todaySales)} detail="12.6% from yesterday" icon={Receipt24Regular} />
         <Metric label="Cash received" value={money(paidSales)} detail="4 paid invoices" icon={Money24Regular} accent="blue" />
-        <Metric label="Customers owe" value={money(38250)} detail="8 open balances" trend="down" icon={People24Regular} accent="amber" />
-        <Metric label="Supplier dues" value={money(24600)} detail="3 bills due soon" trend="down" icon={Cart24Regular} accent="rose" />
+        <Metric label="Customers owe" value={money(0)} detail="No entries yet" trend="down" icon={People24Regular} accent="amber" />
+        <Metric label="Supplier dues" value={money(0)} detail="No entries yet" trend="down" icon={Cart24Regular} accent="rose" />
       </div>
 
       <div className="dashboard-grid">
         <Card className="revenue-card">
           <CardHeader header={<Text weight="semibold" size={500}>Sales this week</Text>} action={<Button appearance="subtle" size="small" onClick={() => setView("reports")}>View report</Button>} />
-          <div className="revenue-total"><strong>{money(84720)}</strong><span><ArrowTrending24Regular /> 8.4% from last week</span></div>
-          <div className="chart" aria-label="Sales activity chart">
-            {[42, 57, 36, 70, 52, 81, 64].map((height, index) => <span style={{ height: `${height}%` }} key={index}><i /></span>)}
-          </div>
-          <div className="chart-labels"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+          <div className="revenue-total"><strong>{money(todaySales)}</strong><span>{sales.length ? <><ArrowTrending24Regular /> {sales.length} recorded sale{sales.length === 1 ? "" : "s"}</> : "No entries yet"}</span></div>
+          {sales.length ? <><div className="chart" aria-label="Sales activity chart">
+            {sales.slice(0, 7).map((sale, index) => <span style={{ height: `${Math.max(18, Math.min(100, sale.amount / Math.max(todaySales, 1) * 100))}%` }} key={sale.id}><i /></span>)}
+          </div><div className="chart-labels">{sales.slice(0, 7).map((sale) => <span key={sale.id}>{sale.time || "Sale"}</span>)}</div></> : <EmptyState icon={Receipt24Regular} title="No sales recorded" description="Post a sale to start this view." />}
         </Card>
 
         <Card className="action-card">
@@ -275,7 +243,7 @@ function ContactsView({ contacts, onAddContact }) {
 }
 
 function ContactList({ title, contacts }) {
-  return <Card className="panel-card contact-panel"><CardHeader header={<Text weight="semibold" size={500}>{title}</Text>} /><div className="contact-list">{contacts.map((contact) => <div className="contact-row" key={contact.name}><span className="contact-initial">{contact.name.slice(0, 1)}</span><div><strong>{contact.name}</strong><Text>{contact.phone}</Text></div><div className={contact.balance ? "has-balance" : ""}><Text>Balance</Text><strong>{money(contact.balance)}</strong></div></div>)}</div></Card>;
+  return <Card className="panel-card contact-panel"><CardHeader header={<Text weight="semibold" size={500}>{title}</Text>} /><div className="contact-list">{contacts.length ? contacts.map((contact) => <div className="contact-row" key={contact.name}><span className="contact-initial">{contact.name.slice(0, 1)}</span><div><strong>{contact.name}</strong><Text>{contact.phone}</Text></div><div className={contact.balance ? "has-balance" : ""}><Text>Balance</Text><strong>{money(contact.balance)}</strong></div></div>) : <EmptyState icon={People24Regular} title={`No ${title.toLowerCase()} yet`} description="Add a contact to start tracking balances." />}</div></Card>;
 }
 
 function AccountingView({ journals, onJournal, onExpense }) {
@@ -375,7 +343,7 @@ function AccountantApp() {
   const [cloudReady, setCloudReady] = useState(false);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem("bgt-demo-books");
+    const stored = window.localStorage.getItem("bgt-books-v2");
     if (stored) {
       try { const data = JSON.parse(stored); setProducts(data.products || initialProducts); setSales(data.sales || initialSales); setPurchases(data.purchases || initialPurchases); setJournals(data.journals || initialJournals); setContacts(data.contacts || initialContacts); } catch { /* Keep built-in sample data if a stale payload cannot be read. */ }
     }
@@ -412,7 +380,7 @@ function AccountantApp() {
   }, []);
 
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem("bgt-demo-books", JSON.stringify({ products, sales, purchases, journals, contacts }));
+    if (hydrated) window.localStorage.setItem("bgt-books-v2", JSON.stringify({ products, sales, purchases, journals, contacts }));
   }, [hydrated, products, sales, purchases, journals, contacts]);
 
   useEffect(() => {

@@ -59,11 +59,11 @@ const currency = new Intl.NumberFormat("en-PK", {
 });
 
 const initialProducts = [
-  { id: "p-1", name: "Dawn Bread Large", sku: "DB-150", unit: "pcs", price: 180, cost: 132, stock: 31, reorder: 12, supplier: "Dawn Foods" },
-  { id: "p-2", name: "Surf Excel 1kg", sku: "SE-100", unit: "pcs", price: 865, cost: 711, stock: 9, reorder: 10, supplier: "Kashif Distributors" },
-  { id: "p-3", name: "Tapal Family Mixture", sku: "TF-900", unit: "pcs", price: 1190, cost: 956, stock: 22, reorder: 8, supplier: "Tapal Tea House" },
-  { id: "p-4", name: "Nestle Milk Pack", sku: "NM-1L", unit: "pcs", price: 345, cost: 296, stock: 43, reorder: 15, supplier: "Metro Wholesale" },
-  { id: "p-5", name: "National Salt 800g", sku: "NS-800", unit: "pcs", price: 145, cost: 106, stock: 7, reorder: 10, supplier: "Kashif Distributors" },
+  { id: "p-1", name: "Product Alpha", sku: "SKU-001", unit: "pcs", price: 180, cost: 132, stock: 31, reorder: 12, supplier: "Supplier North" },
+  { id: "p-2", name: "Product Beta", sku: "SKU-002", unit: "pcs", price: 865, cost: 711, stock: 9, reorder: 10, supplier: "Supplier West" },
+  { id: "p-3", name: "Product Gamma", sku: "SKU-003", unit: "pcs", price: 1190, cost: 956, stock: 22, reorder: 8, supplier: "Supplier Central" },
+  { id: "p-4", name: "Product Delta", sku: "SKU-004", unit: "pcs", price: 345, cost: 296, stock: 43, reorder: 15, supplier: "Supplier East" },
+  { id: "p-5", name: "Product Epsilon", sku: "SKU-005", unit: "pcs", price: 145, cost: 106, stock: 7, reorder: 10, supplier: "Supplier West" },
 ];
 
 const initialSales = [
@@ -74,9 +74,9 @@ const initialSales = [
 ];
 
 const initialPurchases = [
-  { id: "PUR-308", supplier: "Metro Wholesale", amount: 18420, status: "Due", date: "Today" },
-  { id: "PUR-307", supplier: "Dawn Foods", amount: 6720, status: "Paid", date: "Yesterday" },
-  { id: "PUR-306", supplier: "Tapal Tea House", amount: 14340, status: "Paid", date: "18 Jul" },
+  { id: "PUR-308", supplier: "Supplier East", amount: 18420, status: "Due", date: "Today" },
+  { id: "PUR-307", supplier: "Supplier North", amount: 6720, status: "Paid", date: "Yesterday" },
+  { id: "PUR-306", supplier: "Supplier Central", amount: 14340, status: "Paid", date: "18 Jul" },
 ];
 
 const initialJournals = [
@@ -90,9 +90,9 @@ const initialContacts = [
   { id: "c-1", name: "Areeba Malik", phone: "0301 808 1680", balance: 1190, type: "Customer" },
   { id: "c-2", name: "Rana General Store", phone: "0321 731 5142", balance: 6420, type: "Customer" },
   { id: "c-3", name: "Nadeem Mart", phone: "0307 487 2298", balance: 0, type: "Customer" },
-  { id: "c-4", name: "Dawn Foods", phone: "042 111 329 246", balance: 0, type: "Supplier" },
-  { id: "c-5", name: "Metro Wholesale", phone: "021 111 786 786", balance: 18420, type: "Supplier" },
-  { id: "c-6", name: "Kashif Distributors", phone: "0300 815 7163", balance: 6180, type: "Supplier" },
+  { id: "c-4", name: "Supplier North", phone: "0300 111 2200", balance: 0, type: "Supplier" },
+  { id: "c-5", name: "Supplier East", phone: "0300 222 3300", balance: 18420, type: "Supplier" },
+  { id: "c-6", name: "Supplier West", phone: "0300 333 4400", balance: 6180, type: "Supplier" },
 ];
 
 const nav = [

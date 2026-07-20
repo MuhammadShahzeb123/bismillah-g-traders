@@ -51,6 +51,7 @@ import {
   Wallet24Regular,
 } from "@fluentui/react-icons";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase-client";
+import { downloadInvoicePdf, invoiceLines, printInvoice } from "@/app/lib/invoice-document";
 
 const currency = new Intl.NumberFormat("en-PK", {
   style: "currency",
@@ -77,6 +78,12 @@ const nav = [
 
 function money(value) {
   return currency.format(value || 0);
+}
+
+function unitCost(product) {
+  const cost = Number(product?.cost);
+  if (Number.isFinite(cost) && cost > 0) return cost;
+  return Number(product?.price) || 0;
 }
 
 function nowTime() {
@@ -126,20 +133,23 @@ function Metric({ label, value, detail, trend = "up", icon: Icon, accent = "teal
   );
 }
 
-function RecordsTable({ rows, type = "sale" }) {
+function RecordsTable({ rows, type = "sale", onOpenInvoice }) {
+  const hasInvoiceAction = type === "sale" && Boolean(onOpenInvoice);
   return (
     <div className="table-shell">
-      <div className="table-head table-grid">
+      <div className={`table-head table-grid ${hasInvoiceAction ? "has-invoice-action" : ""}`}>
         <Text>Reference</Text><Text>{type === "journal" ? "Details" : type === "sale" ? "Customer" : "Supplier"}</Text><Text>{type === "journal" ? "Date" : type === "sale" ? "Payment" : "Date"}</Text><Text>Amount</Text><Text>Status</Text>
+        {hasInvoiceAction ? <Text>Invoice</Text> : null}
       </div>
       <div className="table-body">
         {!rows.length ? <EmptyState icon={DocumentBulletList24Regular} title="Nothing recorded yet" description="Your entries will appear here after you add them." /> : rows.map((row) => (
-          <div className="table-row table-grid" key={row.id}>
+          <div className={`table-row table-grid ${hasInvoiceAction ? "has-invoice-action" : ""}`} key={row.id}>
             <strong>{row.id}</strong>
             <Text>{type === "journal" ? row.memo : type === "sale" ? row.customer : row.supplier}</Text>
             <Text>{type === "journal" ? row.date : type === "sale" ? row.method : row.date}</Text>
             <strong>{money(type === "journal" ? row.debit : row.amount)}</strong>
             <Badge appearance="tint" color={statusColor(type === "journal" ? row.state : row.status)}>{type === "journal" ? row.state : row.status}</Badge>
+            {hasInvoiceAction ? <Button appearance="subtle" size="small" icon={<Print20Regular />} onClick={() => onOpenInvoice(row)}>View</Button> : null}
           </div>
         ))}
       </div>
@@ -212,11 +222,11 @@ function EmptyState({ icon: Icon, title, description, action }) {
   return <div className="empty-state"><span className="empty-icon"><Icon /></span><strong>{title}</strong><Text>{description}</Text>{action}</div>;
 }
 
-function SalesView({ sales, onSell }) {
+function SalesView({ sales, onSell, onOpenInvoice }) {
   return <>
     <SectionTitle title="Sales invoices" description="Record counter sales, invoice customers, and follow up on unpaid balances." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onSell}>New sale</Button>} />
-    <div className="section-tabs"><TabList defaultSelectedValue="all"><Tab value="all">All invoices</Tab><Tab value="paid">Paid</Tab><Tab value="due">Outstanding</Tab></TabList><Button appearance="subtle" icon={<ArrowDownload20Regular />}>Export</Button></div>
-    <Card className="panel-card"><RecordsTable rows={sales} /></Card>
+    <div className="section-tabs"><TabList defaultSelectedValue="all"><Tab value="all">All invoices</Tab><Tab value="paid">Paid</Tab><Tab value="due">Outstanding</Tab></TabList><Button appearance="subtle" icon={<Print20Regular />} disabled={!sales.length} onClick={() => onOpenInvoice(sales[0])}>Latest invoice</Button></div>
+    <Card className="panel-card"><RecordsTable rows={sales} onOpenInvoice={onOpenInvoice} /></Card>
   </>;
 }
 
@@ -228,14 +238,15 @@ function PurchasesView({ purchases, onPurchase }) {
 }
 
 function InventoryView({ products, onAddProduct }) {
+  const stockValue = products.reduce((sum, product) => sum + (Number(product.stock) || 0) * unitCost(product), 0);
   return <>
     <SectionTitle title="Inventory" description="Every product has an on-hand quantity, rolling average cost, and reorder point." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button>} />
-    <div className="inventory-summary"><Metric label="Inventory value" value={money(products.reduce((sum, product) => sum + product.stock * product.cost, 0))} detail="At average cost" icon={Box24Regular} /><Metric label="Low stock items" value={String(products.filter((product) => product.stock <= product.reorder).length)} detail="Need attention" trend="down" icon={Warning24Regular} accent="amber" /></div>
+    <div className="inventory-summary"><Metric label="Stock value" value={money(stockValue)} detail="Quantity × average cost" icon={Box24Regular} /><Metric label="Low stock items" value={String(products.filter((product) => product.stock <= product.reorder).length)} detail="Need attention" trend="down" icon={Warning24Regular} accent="amber" /></div>
     <Card className="panel-card product-panel">
       <div className="product-table-head"><div><Text weight="semibold" size={500}>Products</Text><Text>Weighted-average costing</Text></div><div className="search-field"><Search20Regular /><Input placeholder="Find a product" /></div></div>
       <div className="product-list">
         {products.length ? products.map((product) => <div className="product-row" key={product.id}>
-          <div className="product-mark">{product.name.slice(0, 1)}</div><div><strong>{product.name}</strong><Text>{product.sku} / {product.supplier}</Text></div><div><Text>On hand</Text><strong>{product.stock} {product.unit}</strong></div><div><Text>Avg. cost</Text><strong>{money(product.cost)}</strong></div><div><Text>Sell price</Text><strong>{money(product.price)}</strong></div><Badge appearance="tint" color={product.stock <= product.reorder ? "warning" : "success"}>{product.stock <= product.reorder ? "Low stock" : "In stock"}</Badge><Button appearance="subtle" icon={<MoreHorizontal20Regular />} aria-label={`More actions for ${product.name}`} />
+          <div className="product-mark">{product.name.slice(0, 1)}</div><div><strong>{product.name}</strong><Text>{product.sku} / {product.supplier}</Text></div><div><Text>On hand</Text><strong>{product.stock} {product.unit}</strong></div><div><Text>Avg. cost</Text><strong>{money(unitCost(product))}</strong></div><div><Text>Sell price</Text><strong>{money(product.price)}</strong></div><Badge appearance="tint" color={product.stock <= product.reorder ? "warning" : "success"}>{product.stock <= product.reorder ? "Low stock" : "In stock"}</Badge><Button appearance="subtle" icon={<MoreHorizontal20Regular />} aria-label={`More actions for ${product.name}`} />
         </div>) : <EmptyState icon={Box24Regular} title="No products yet" description="Add a product to start tracking stock and creating invoices." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add your first product</Button>} />}
       </div>
     </Card>
@@ -331,26 +342,34 @@ function QuickPartyPicker({ label, type, contacts, value, onChange, onCreate, em
   </div>;
 }
 
-function SaleDialog({ open, onOpenChange, products, customers, onCreateCustomer, onAddProduct, onComplete }) {
+function SaleDialog({ open, onOpenChange, products, customers, defaultSeller, onCreateCustomer, onAddProduct, onComplete }) {
   const [cart, setCart] = useState([]);
   const [customer, setCustomer] = useState("Walk-in customer");
+  const [seller, setSeller] = useState(defaultSeller || "Store staff");
   const [method, setMethod] = useState("Cash");
+  useEffect(() => { if (open && defaultSeller) setSeller(defaultSeller); }, [defaultSeller, open]);
   const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const addProduct = (product) => setCart((current) => {
     const exists = current.find((item) => item.id === product.id);
     return exists ? current.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item) : [...current, { ...product, quantity: 1 }];
   });
   const changeQuantity = (id, delta) => setCart((current) => current.map((item) => item.id === id ? { ...item, quantity: Math.max(0, item.quantity + delta) } : item).filter((item) => item.quantity));
-  const complete = () => { if (!cart.length) return; onComplete({ cart, customer, method, total }); setCart([]); setCustomer("Walk-in customer"); setMethod("Cash"); onOpenChange(false); };
-  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className="transaction-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close sale" onClick={() => onOpenChange(false)} />}>Create sales invoice</DialogTitle><DialogContent><div className="pos-layout"><div className="pos-products"><div className="dialog-intro dialog-intro-action"><div><Text>Select products</Text><span>Tap a product to add it to the invoice.</span></div><Button appearance="subtle" size="small" icon={<Add24Regular />} onClick={onAddProduct}>New product</Button></div><div className="pos-product-list">{products.length ? products.map((product) => <button className="pos-product" onClick={() => addProduct(product)} key={product.id} disabled={!product.stock}><span>{product.name.slice(0, 1)}</span><div><strong>{product.name}</strong><small>{product.stock} {product.unit} available</small></div><b>{money(product.price)}</b></button>) : <EmptyState icon={Box24Regular} title="No products yet" description="Add a product before creating an invoice." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button>} />}</div></div><div className="cart-panel"><div className="dialog-intro"><Text>Invoice summary</Text><span>{cart.length ? `${cart.length} product type${cart.length === 1 ? "" : "s"}` : "No products selected"}</span></div><div className="cart-lines">{cart.length ? cart.map((item) => <div className="cart-line" key={item.id}><div><strong>{item.name}</strong><Text>{money(item.price)} each</Text></div><div className="quantity-control"><Button appearance="subtle" size="small" aria-label={`Remove one ${item.name}`} onClick={() => changeQuantity(item.id, -1)}>-</Button><span>{item.quantity}</span><Button appearance="subtle" size="small" aria-label={`Add one ${item.name}`} onClick={() => changeQuantity(item.id, 1)} disabled={item.quantity >= item.stock}>+</Button></div><strong>{money(item.price * item.quantity)}</strong></div>) : <EmptyState icon={Cart24Regular} title="Invoice is empty" description="Select a product to begin." />}</div><div className="invoice-fields"><QuickPartyPicker label="Customer" type="Customer" contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} emptyLabel="Walk-in customer" /><Field label="Payment"><Dropdown value={method} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}><Option value="Cash">Cash</Option><Option value="Card">Card</Option><Option value="Bank">Bank transfer</Option><Option value="Credit">Pay later</Option></Dropdown></Field></div><div className="cart-total"><span>Invoice total</span><strong>{money(total)}</strong></div></div></div></DialogContent><DialogActions><Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!cart.length} onClick={complete}>Post invoice</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+  const complete = () => { if (!cart.length || !seller.trim()) return; onComplete({ cart, customer, seller: seller.trim(), method, total }); setCart([]); setCustomer("Walk-in customer"); setSeller(defaultSeller || "Store staff"); setMethod("Cash"); onOpenChange(false); };
+  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className="transaction-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close sale" onClick={() => onOpenChange(false)} />}>Create sales invoice</DialogTitle><DialogContent><div className="pos-layout"><div className="pos-products"><div className="dialog-intro dialog-intro-action"><div><Text>Select products</Text><span>Tap a product to add it to the invoice.</span></div><Button appearance="subtle" size="small" icon={<Add24Regular />} onClick={onAddProduct}>New product</Button></div><div className="pos-product-list">{products.length ? products.map((product) => <button className="pos-product" onClick={() => addProduct(product)} key={product.id} disabled={!product.stock}><span>{product.name.slice(0, 1)}</span><div><strong>{product.name}</strong><small>{product.stock} {product.unit} available</small></div><b>{money(product.price)}</b></button>) : <EmptyState icon={Box24Regular} title="No products yet" description="Add a product before creating an invoice." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button>} />}</div></div><div className="cart-panel"><div className="dialog-intro"><Text>Invoice summary</Text><span>{cart.length ? `${cart.length} product type${cart.length === 1 ? "" : "s"}` : "No products selected"}</span></div><div className="cart-lines">{cart.length ? cart.map((item) => <div className="cart-line" key={item.id}><div><strong>{item.name}</strong><Text>{money(item.price)} each</Text></div><div className="quantity-control"><Button appearance="subtle" size="small" aria-label={`Remove one ${item.name}`} onClick={() => changeQuantity(item.id, -1)}>-</Button><span>{item.quantity}</span><Button appearance="subtle" size="small" aria-label={`Add one ${item.name}`} onClick={() => changeQuantity(item.id, 1)} disabled={item.quantity >= item.stock}>+</Button></div><strong>{money(item.price * item.quantity)}</strong></div>) : <EmptyState icon={Cart24Regular} title="Invoice is empty" description="Select a product to begin." />}</div><div className="invoice-fields"><QuickPartyPicker label="Customer" type="Customer" contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} emptyLabel="Walk-in customer" /><Field label="Sold by" required><Input value={seller} onChange={(_, data) => setSeller(data.value)} /></Field><Field label="Payment"><Dropdown value={method} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}><Option value="Cash">Cash</Option><Option value="Card">Card</Option><Option value="Bank">Bank transfer</Option><Option value="Credit">Pay later</Option></Dropdown></Field></div><div className="cart-total"><span>Invoice total</span><strong>{money(total)}</strong></div></div></div></DialogContent><DialogActions><Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!cart.length || !seller.trim()} onClick={complete}>Post invoice</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+}
+
+function InvoiceDialog({ invoice, business, busy, onOpenChange, onPrint, onDownload }) {
+  if (!invoice) return null;
+  const lines = invoiceLines(invoice);
+  return <Dialog open={Boolean(invoice)} onOpenChange={(_, data) => { if (!data.open) onOpenChange(); }}><DialogSurface className="invoice-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close invoice" onClick={onOpenChange} />}>Sales invoice {invoice.id}</DialogTitle><DialogContent><article className="invoice-paper"><header className="invoice-head"><div><span className="invoice-brand">{business}</span><Text>Sales invoice</Text></div><div><strong>{invoice.id}</strong><Text>{invoice.date || invoice.createdAt || "Recorded sale"}</Text></div></header><section className="invoice-meta"><div><Text>Customer</Text><strong>{invoice.customer || "Walk-in customer"}</strong></div><div><Text>Sold by</Text><strong>{invoice.seller || "Store staff"}</strong></div><div><Text>Payment</Text><strong>{invoice.method || "Not recorded"}</strong></div><div><Text>Status</Text><Badge appearance="tint" color={statusColor(invoice.status)}>{invoice.status || "Paid"}</Badge></div></section><div className="invoice-table"><div className="invoice-table-head"><Text>Product</Text><Text>Quantity</Text><Text>Unit price</Text><Text>Total</Text></div>{lines.map((line) => <div className="invoice-line" key={line.id || line.name}><strong>{line.name || "Product"}</strong><Text>{line.quantity || 0} {line.unit || ""}</Text><Text>{money(line.unitPrice)}</Text><strong>{money(line.lineTotal)}</strong></div>)}</div><footer className="invoice-total"><span>Invoice total</span><strong>{money(invoice.amount)}</strong></footer></article></DialogContent><DialogActions><Button appearance="secondary" icon={<Print20Regular />} onClick={onPrint}>Print</Button><Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={busy} onClick={onDownload}>{busy ? "Creating PDF" : "Download PDF"}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
 }
 
 function ProductDialog({ open, onOpenChange, suppliers, onCreateSupplier, onAdd }) {
   const emptyForm = { name: "", sku: "", category: "General", unit: "pcs", price: "", cost: "", stock: "", reorder: "", supplier: "Not assigned" };
   const [form, setForm] = useState(emptyForm);
   const change = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  const submit = () => { if (!form.name.trim() || !form.price) return; onAdd({ id: `p-${Date.now()}`, name: form.name.trim(), sku: form.sku.trim() || "No SKU", category: form.category, unit: form.unit, price: Number(form.price), cost: Number(form.cost || 0), stock: Number(form.stock || 0), reorder: Number(form.reorder || 0), supplier: form.supplier }); setForm(emptyForm); onOpenChange(false); };
-  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close product dialog" onClick={() => onOpenChange(false)} />}>Add product</DialogTitle><DialogContent><Text className="dialog-helper">Only the product name and selling price are required. Everything else can be set now or later.</Text><div className="form-grid product-form"><Field className="full-field" label="Product name" required><Input autoFocus value={form.name} onChange={(_, data) => change("name", data.value)} placeholder="Enter product name" /></Field><Field label="Category"><Dropdown value={form.category} selectedOptions={[form.category]} onOptionSelect={(_, data) => change("category", data.optionValue)}><Option value="General">General</Option><Option value="Stock item">Stock item</Option><Option value="Service">Service</Option></Dropdown></Field><Field label="Unit"><Dropdown value={form.unit} selectedOptions={[form.unit]} onOptionSelect={(_, data) => change("unit", data.optionValue)}><Option value="pcs">Pieces</Option><Option value="pack">Packs</Option><Option value="box">Boxes</Option><Option value="kg">Kilograms</Option><Option value="litre">Litres</Option><Option value="metre">Metres</Option></Dropdown></Field><Field label="Selling price (PKR)" required><Input type="number" min="0" value={form.price} onChange={(_, data) => change("price", data.value)} placeholder="0" /></Field><Field label="Cost price (PKR)"><Input type="number" min="0" value={form.cost} onChange={(_, data) => change("cost", data.value)} placeholder="0" /></Field><Field label="Opening stock"><Input type="number" min="0" value={form.stock} onChange={(_, data) => change("stock", data.value)} placeholder="0" /></Field><Field label="Low-stock alert at"><Input type="number" min="0" value={form.reorder} onChange={(_, data) => change("reorder", data.value)} placeholder="0" /></Field><Field className="full-field" label="SKU or barcode"><Input value={form.sku} onChange={(_, data) => change("sku", data.value)} placeholder="Optional" /></Field><div className="full-field"><QuickPartyPicker label="Supplier" type="Supplier" contacts={suppliers} value={form.supplier} onChange={(value) => change("supplier", value)} onCreate={onCreateSupplier} emptyLabel="Not assigned" /></div></div></DialogContent><DialogActions><Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!form.name.trim() || !form.price} onClick={submit}>Save product</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+  const submit = () => { if (!form.name.trim() || !form.price) return; onAdd({ id: `p-${Date.now()}`, name: form.name.trim(), sku: form.sku.trim() || "No SKU", category: form.category, unit: form.unit, price: Number(form.price), cost: Number(form.cost || form.price), stock: Number(form.stock || 0), reorder: Number(form.reorder || 0), supplier: form.supplier }); setForm(emptyForm); onOpenChange(false); };
+  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close product dialog" onClick={() => onOpenChange(false)} />}>Add product</DialogTitle><DialogContent><Text className="dialog-helper">Product name and selling price are required. If cost price is blank, the selling price is used for opening stock value.</Text><div className="form-grid product-form"><Field className="full-field" label="Product name" required><Input autoFocus value={form.name} onChange={(_, data) => change("name", data.value)} placeholder="Enter product name" /></Field><Field label="Category"><Dropdown value={form.category} selectedOptions={[form.category]} onOptionSelect={(_, data) => change("category", data.optionValue)}><Option value="General">General</Option><Option value="Stock item">Stock item</Option><Option value="Service">Service</Option></Dropdown></Field><Field label="Unit"><Dropdown value={form.unit} selectedOptions={[form.unit]} onOptionSelect={(_, data) => change("unit", data.optionValue)}><Option value="pcs">Pieces</Option><Option value="pack">Packs</Option><Option value="box">Boxes</Option><Option value="kg">Kilograms</Option><Option value="litre">Litres</Option><Option value="metre">Metres</Option></Dropdown></Field><Field label="Selling price (PKR)" required><Input type="number" min="0" value={form.price} onChange={(_, data) => change("price", data.value)} placeholder="0" /></Field><Field label="Cost price (PKR)" hint="Uses selling price when left blank"><Input type="number" min="0" value={form.cost} onChange={(_, data) => change("cost", data.value)} placeholder={form.price || "0"} /></Field><Field label="Opening stock"><Input type="number" min="0" value={form.stock} onChange={(_, data) => change("stock", data.value)} placeholder="0" /></Field><Field label="Low-stock alert at"><Input type="number" min="0" value={form.reorder} onChange={(_, data) => change("reorder", data.value)} placeholder="0" /></Field><Field className="full-field" label="SKU or barcode"><Input value={form.sku} onChange={(_, data) => change("sku", data.value)} placeholder="Optional" /></Field><div className="full-field"><QuickPartyPicker label="Supplier" type="Supplier" contacts={suppliers} value={form.supplier} onChange={(value) => change("supplier", value)} onCreate={onCreateSupplier} emptyLabel="Not assigned" /></div></div></DialogContent><DialogActions><Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!form.name.trim() || !form.price} onClick={submit}>Save product</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
 }
 
 function ExpenseDialog({ open, onOpenChange, onAdd }) {
@@ -399,12 +418,15 @@ function PurchaseDialog({ open, onOpenChange, products, suppliers, onCreateSuppl
 function AccountantApp() {
   const [view, setView] = useState("overview");
   const [business, setBusiness] = useState("Bismillah G. Traders");
+  const [sellerName, setSellerName] = useState("Store staff");
   const [products, setProducts] = useState(initialProducts);
   const [sales, setSales] = useState(initialSales);
   const [purchases, setPurchases] = useState(initialPurchases);
   const [journals, setJournals] = useState(initialJournals);
   const [contacts, setContacts] = useState(initialContacts);
   const [saleOpen, setSaleOpen] = useState(false);
+  const [selectedInvoice, setSelectedInvoice] = useState(null);
+  const [invoiceBusy, setInvoiceBusy] = useState(false);
   const [productOpen, setProductOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [purchaseOpen, setPurchaseOpen] = useState(false);
@@ -473,7 +495,10 @@ function AccountantApp() {
   useEffect(() => { if (!notice) return undefined; const timeout = window.setTimeout(() => setNotice(""), 3600); return () => window.clearTimeout(timeout); }, [notice]);
 
   useEffect(() => {
-    if (supabase) supabase.auth.getSession().catch(() => setNotice("Cloud connection needs valid Supabase credentials."));
+    if (supabase) supabase.auth.getSession().then(({ data }) => {
+      const user = data.session?.user;
+      if (user) setSellerName(user.user_metadata?.full_name || user.user_metadata?.name || user.email || "Store staff");
+    }).catch(() => setNotice("Cloud connection needs valid Supabase credentials."));
   }, []);
 
   const lowStockCount = useMemo(() => products.filter((product) => product.stock <= product.reorder).length, [products]);
@@ -502,26 +527,53 @@ function AccountantApp() {
       setProductReturnTo(null);
     }
   };
-  const postSale = ({ cart, customer, method, total }) => {
+  const postSale = ({ cart, customer, seller, method, total }) => {
     const id = nextReference("SAL", sales);
-    const cost = cart.reduce((sum, item) => sum + item.cost * item.quantity, 0);
-    setSales((current) => [{ id, customer, amount: total, status: method === "Credit" ? "Due" : "Paid", method, time: nowTime() }, ...current]);
+    const createdAt = new Date();
+    const cost = cart.reduce((sum, item) => sum + unitCost(item) * item.quantity, 0);
+    const items = cart.map((item) => ({ id: item.id, name: item.name, sku: item.sku, unit: item.unit, quantity: item.quantity, unitPrice: Number(item.price), lineTotal: Number(item.price) * item.quantity }));
+    const invoice = { id, seller, customer, items, amount: total, subtotal: total, status: method === "Credit" ? "Due" : "Paid", method, time: nowTime(), date: new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short" }).format(createdAt), createdAt: createdAt.toISOString() };
+    setSales((current) => [invoice, ...current]);
     setProducts((current) => current.map((product) => { const item = cart.find((line) => line.id === product.id); return item ? { ...product, stock: product.stock - item.quantity } : product; }));
     setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Sales invoice ${id} / revenue ${money(total)} / COGS ${money(cost)}`, debit: total + cost, credit: total + cost, state: "Posted" }, ...current]);
+    setSelectedInvoice(invoice);
     setNotice(`${id} posted. Inventory and ledger were updated.`);
   };
   const postPurchase = ({ product, supplier, quantity, cost, total, status }) => {
     const id = nextReference("PUR", purchases);
     setPurchases((current) => [{ id, supplier, amount: total, status, date: "Today" }, ...current]);
-    setProducts((current) => current.map((item) => item.id === product.id ? { ...item, supplier, stock: item.stock + quantity, cost: Math.round(((item.stock * item.cost) + (quantity * cost)) / (item.stock + quantity)) } : item));
+    setProducts((current) => current.map((item) => {
+      if (item.id !== product.id) return item;
+      const currentStock = Math.max(0, Number(item.stock) || 0);
+      const purchasedQuantity = Math.max(0, Number(quantity) || 0);
+      const nextStock = currentStock + purchasedQuantity;
+      const averageCost = nextStock ? ((currentStock * unitCost(item)) + (purchasedQuantity * Number(cost))) / nextStock : Number(cost);
+      return { ...item, supplier, stock: nextStock, cost: Math.round(averageCost * 100) / 100 };
+    }));
     setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Purchase invoice ${id} / inventory ${money(total)}`, debit: total, credit: total, state: "Posted" }, ...current]);
     setNotice(`${id} posted. Weighted-average cost was updated.`);
   };
   const postExpense = ({ name, amount, method }) => { setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `${name} paid from ${method}`, debit: amount, credit: amount, state: "Posted" }, ...current]); setNotice("Expense posted to the ledger."); };
   const postJournal = ({ memo, amount }) => { setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo, debit: amount, credit: amount, state: "Posted" }, ...current]); setNotice("Balanced journal entry posted."); };
+  const handleInvoiceDownload = async () => {
+    if (!selectedInvoice) return;
+    setInvoiceBusy(true);
+    try {
+      await downloadInvoicePdf(selectedInvoice, business);
+      setNotice(`${selectedInvoice.id} downloaded as PDF.`);
+    } catch {
+      setNotice("The PDF could not be created. Please try again.");
+    } finally {
+      setInvoiceBusy(false);
+    }
+  };
+  const handleInvoicePrint = () => {
+    if (!selectedInvoice) return;
+    try { printInvoice(selectedInvoice, business); } catch (error) { setNotice(error.message || "The print window could not be opened."); }
+  };
   const content = {
     overview: <Dashboard sales={sales} products={products} onSell={() => setSaleOpen(true)} onAddProduct={() => openProduct()} onAddExpense={() => setExpenseOpen(true)} setView={setView} />,
-    sales: <SalesView sales={sales} onSell={() => setSaleOpen(true)} />,
+    sales: <SalesView sales={sales} onSell={() => setSaleOpen(true)} onOpenInvoice={setSelectedInvoice} />,
     purchases: <PurchasesView purchases={purchases} onPurchase={() => setPurchaseOpen(true)} />,
     inventory: <InventoryView products={products} onAddProduct={() => openProduct()} />,
     contacts: <ContactsView contacts={contacts} onAddCustomer={() => openContact("Customer")} onAddSupplier={() => openContact("Supplier")} />,
@@ -539,7 +591,7 @@ function AccountantApp() {
         const Icon = item.icon;
         return <button className={view === item.id ? "nav-item active" : "nav-item"} onClick={() => setView(item.id)} key={item.id}><Icon /><span>{item.label}</span>{item.id === "inventory" && lowStockCount ? <Badge appearance="filled" color="warning">{lowStockCount}</Badge> : null}</button>;
       })}</nav>
-      <div className="sidebar-bottom"><button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => setView("settings")}><Settings24Regular /><span>Settings</span></button><div className="owner"><span>SM</span><div><strong>Shahzeb Malik</strong><Text>Owner</Text></div></div></div>
+      <div className="sidebar-bottom"><button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => setView("settings")}><Settings24Regular /><span>Settings</span></button><div className="owner"><span>{sellerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{sellerName}</strong><Text>Seller</Text></div></div></div>
     </aside>
     <section className="mobile-bar"><div className="brand-mark"><Building24Regular /></div><Text>{business}</Text><Button appearance="subtle" icon={<Search20Regular />} aria-label="Search records" /></section>
     <section className="workspace">
@@ -548,7 +600,8 @@ function AccountantApp() {
     </section>
     <nav className="mobile-nav">{[nav[0], nav[1], nav[3], nav[4]].map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => setView(item.id)}><Icon /><span>{item.label}</span></button>; })}<button className="mobile-sell" onClick={() => setSaleOpen(true)}><Add24Regular /><span>Sell</span></button></nav>
     {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
-    <SaleDialog open={saleOpen} onOpenChange={setSaleOpen} products={products} customers={customers} onCreateCustomer={addContact} onAddProduct={() => openProduct("sale")} onComplete={postSale} />
+    <SaleDialog open={saleOpen} onOpenChange={setSaleOpen} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={addContact} onAddProduct={() => openProduct("sale")} onComplete={postSale} />
+    <InvoiceDialog invoice={selectedInvoice} business={business} busy={invoiceBusy} onOpenChange={() => setSelectedInvoice(null)} onPrint={handleInvoicePrint} onDownload={handleInvoiceDownload} />
     <ProductDialog open={productOpen} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onAdd={(product) => { setProducts((current) => [product, ...current]); setNotice(`${product.name} added to inventory.`); }} />
     <ExpenseDialog open={expenseOpen} onOpenChange={setExpenseOpen} onAdd={postExpense} />
     <PurchaseDialog open={purchaseOpen} onOpenChange={setPurchaseOpen} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />

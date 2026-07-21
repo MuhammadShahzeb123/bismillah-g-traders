@@ -211,6 +211,55 @@ button { cursor: pointer; }
 .connection-state strong { font-size: 13px; }
 .connection-state .fui-Text { color: var(--muted); font-size: 12px; line-height: 1.4; }
 
+/* ------------------------------------------------------------ sales team */
+
+.team-setup { display: flex; align-items: flex-start; gap: 13px; padding: 20px; }
+.team-setup-icon { width: 40px; height: 40px; display: grid; place-items: center; flex: none; color: var(--amber); border-radius: 12px; background: var(--amber-soft); }
+.team-setup > div { display: grid; gap: 4px; }
+.team-setup strong { font-size: 14px; }
+.team-setup .fui-Text { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.team-metrics .metric > strong { font-size: clamp(18px, 1.8vw, 25px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.team-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(290px, .75fr); gap: 14px; margin-top: 14px; }
+.team-chart-card, .team-insight-card { min-height: 292px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.team-chart-card { padding: 18px; }
+.team-chart-card .fui-CardHeader { padding: 0; }
+.team-chart-filter { min-width: 142px; }
+.team-chart { height: 180px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: end; gap: 12px; margin-top: 20px; }
+.team-chart-column { height: 100%; display: flex; align-items: end; padding: 0 3px; border-bottom: 1px solid #d6e0dc; }
+.team-chart-column > span { width: 100%; min-height: 8px; border-radius: 6px 6px 0 0; background: #65a89a; transition: height .24s ease; }
+.team-chart-column:nth-child(4) > span, .team-chart-column:nth-child(6) > span { background: var(--teal); }
+.team-chart-labels { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; padding: 9px 3px 0; color: var(--muted); font-size: 11px; text-align: center; }
+.team-insight-card { display: grid; align-content: center; gap: 11px; padding: 26px; color: #eaf3f0; border-color: var(--teal-deep); background: var(--teal-deep); }
+.team-insight-card .card-kicker { color: #9bc9be; font-size: 12px; font-weight: 650; }
+.team-insight-card h2 { margin: 0; color: #fff; font-size: 25px; line-height: 1.1; letter-spacing: -.035em; }
+.team-insight-card > .fui-Text { color: #bcd9d2; line-height: 1.55; }
+.team-insight-card .fui-Button { width: fit-content; min-height: 40px; margin-top: 5px; color: #eaf3f0; border-color: #417c71; background: transparent; }
+.team-insight-card .fui-Button:hover { background: #0f5b50; }
+.team-members-card { margin-top: 14px; }
+.team-members-card .fui-CardHeader { align-items: flex-start; }
+.team-members-card .fui-CardHeader .fui-Text { display: block; }
+.team-member-caption { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.team-member-list { display: grid; }
+.team-member-row { display: grid; grid-template-columns: 36px minmax(150px, 1.35fr) minmax(72px, .55fr) minmax(100px, .75fr) auto auto; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--line-soft); }
+.team-member-initial { width: 36px; height: 36px; display: grid; place-items: center; color: #315b51; border-radius: 50%; background: #e7efeb; font-size: 12px; font-weight: 700; }
+.team-member-identity { min-width: 0; }
+.team-member-identity strong, .team-member-identity .fui-Text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-member-identity strong { font-size: 13px; }
+.team-member-identity .fui-Text, .team-member-stat .fui-Text { margin-top: 2px; color: var(--muted); font-size: 11px; }
+.team-member-stat { text-align: right; white-space: nowrap; }
+.team-member-stat strong { display: block; font-size: 12px; }
+.team-member-row > .fui-Button { min-height: 36px; }
+.team-invoices-card { margin-top: 14px; }
+.team-invoice-table { overflow-x: auto; }
+.team-invoice-head, .team-invoice-row { display: grid; grid-template-columns: minmax(94px, .75fr) minmax(115px, 1fr) minmax(180px, 1.7fr) minmax(92px, .75fr) minmax(70px, .55fr) minmax(104px, .8fr); gap: 12px; align-items: center; }
+.team-invoice-head { padding: 0 4px 10px; color: var(--muted); font-size: 11px; }
+.team-invoice-row { min-height: 58px; padding: 11px 4px; border-top: 1px solid var(--line-soft); color: #34413e; font-size: 12px; }
+.team-invoice-row strong { color: var(--ink); overflow-wrap: anywhere; }
+.team-invoice-row .fui-Text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-invoice-row .fui-Button { min-height: 34px; justify-self: start; }
+.invite-dialog.invite-dialog { width: min(500px, calc(100vw - 32px)); max-width: min(500px, calc(100vw - 32px)); }
+.invite-dialog .dialog-intro { margin-bottom: 18px; }
+
 /* --------------------------------------------------------------- dialog */
 
 /* Fluent ships DialogSurface with a hard `max-width: 600px`, which silently
@@ -400,7 +449,7 @@ button { cursor: pointer; }
 
 @media (max-width: 1150px) {
   .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dashboard-grid, .content-grid { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-grid, .content-grid, .team-grid { grid-template-columns: minmax(0, 1fr); }
   .action-card { min-height: 240px; }
   .quick-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .quick-actions .fui-Button { justify-content: center; }
@@ -453,6 +502,24 @@ button { cursor: pointer; }
   .contact-balance { grid-column: 3; grid-row: 1; }
   .contact-actions { grid-column: 1 / -1; grid-row: 2; }
   .contact-actions .fui-Button { flex: 1; min-height: 38px; justify-content: center; border: 1px solid var(--line); }
+
+  .team-member-row { grid-template-columns: 36px minmax(0, 1fr) auto auto; gap: 8px 12px; }
+  .team-member-identity { grid-column: 2; grid-row: 1; }
+  .team-member-row > .fui-Badge { grid-column: 3; grid-row: 1; justify-self: end; }
+  .team-member-row > .fui-Button { grid-column: 4; grid-row: 1; }
+  .team-member-stat { grid-row: 2; text-align: left; }
+  .team-member-invoices { grid-column: 2; }
+  .team-member-sales { grid-column: 3 / 5; text-align: right; }
+
+  .team-invoice-head { display: none; }
+  .team-invoice-table { overflow: visible; display: grid; gap: 10px; }
+  .team-invoice-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
+  .team-invoice-row > strong:first-child { grid-column: 1; grid-row: 1; }
+  .team-invoice-row > .fui-Badge { grid-column: 2; grid-row: 1; justify-self: end; }
+  .team-invoice-row > .fui-Text:nth-of-type(1) { grid-column: 1 / -1; grid-row: 2; }
+  .team-invoice-row > .fui-Text:nth-of-type(2) { grid-column: 1 / -1; grid-row: 3; }
+  .team-invoice-row > strong:nth-of-type(2) { grid-column: 1; grid-row: 4; font-size: 15px; }
+  .team-invoice-row > .fui-Button { grid-column: 1 / -1; grid-row: 5; width: 100%; justify-content: center; min-height: 40px; margin-top: 8px; border: 1px solid var(--line); }
 }
 
 /* ========================================= 760px — phone layout */
@@ -479,13 +546,25 @@ button { cursor: pointer; }
   .metric-label { margin-top: 14px; }
   .metric > strong { font-size: 19px; }
   .metric-trend { display: none; }
-  .dashboard-grid, .content-grid, .contact-grid, .report-grid, .settings-grid, .inventory-summary { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; }
+  .dashboard-grid, .content-grid, .contact-grid, .report-grid, .settings-grid, .inventory-summary, .team-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; }
   .quick-actions { grid-template-columns: minmax(0, 1fr); }
   .quick-actions .fui-Button { justify-content: flex-start; }
   .revenue-card { min-height: 0; }
   .revenue-total strong { font-size: 23px; }
   .chart, .chart-labels { gap: 7px; }
   .report-card { min-height: 0; }
+
+  .team-chart-card, .team-insight-card { min-height: 0; }
+  .team-chart-card .fui-CardHeader { gap: 10px; }
+  .team-chart-filter { width: 100%; }
+  .team-chart { height: 156px; gap: 8px; }
+  .team-chart-labels { gap: 8px; }
+  .team-insight-card { padding: 22px; }
+  .team-member-row { grid-template-columns: 36px minmax(0, 1fr) auto; }
+  .team-member-row > .fui-Badge { grid-column: 3; }
+  .team-member-row > .fui-Button { grid-column: 1 / -1; grid-row: 3; width: 100%; justify-content: center; border: 1px solid var(--line); }
+  .team-member-invoices { grid-column: 2; grid-row: 2; }
+  .team-member-sales { grid-column: 3; grid-row: 2; }
 
   .section-tabs { align-items: stretch; }
   .section-tabs .fui-TabList { flex: 1 1 100%; }
@@ -569,6 +648,7 @@ button { cursor: pointer; }
   .invoice-total { padding: 18px; }
 
   .mobile-nav { position: fixed; z-index: 4; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; gap: 4px; padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: rgba(251, 252, 251, .98); backdrop-filter: blur(12px); }
+  .mobile-nav.salesperson-mobile-nav { grid-template-columns: repeat(2, 1fr); }
   .mobile-nav-item, .mobile-sell { min-height: 52px; display: grid; place-items: center; gap: 2px; padding: 4px; color: var(--muted); border: 0; border-radius: 10px; background: transparent; }
   .mobile-nav-item svg, .mobile-sell svg { width: 20px; }
   .mobile-nav-item span, .mobile-sell span { font-size: 10px; }

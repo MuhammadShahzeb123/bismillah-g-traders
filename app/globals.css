@@ -131,12 +131,16 @@ button { cursor: pointer; }
 .table-shell { overflow-x: auto; }
 .table-grid { display: grid; grid-template-columns: minmax(84px, .8fr) minmax(120px, 1.6fr) minmax(72px, .7fr) minmax(88px, .9fr) minmax(72px, .6fr); gap: 12px; align-items: center; }
 .table-grid.has-invoice-action { grid-template-columns: minmax(84px, .8fr) minmax(120px, 1.6fr) minmax(72px, .7fr) minmax(88px, .9fr) minmax(72px, .6fr) minmax(96px, .8fr); }
+.table-grid.has-sale-actions { grid-template-columns: minmax(84px, .8fr) minmax(120px, 1.6fr) minmax(72px, .7fr) minmax(88px, .9fr) minmax(72px, .6fr) minmax(130px, .9fr); }
+.table-grid.has-invoice-action.has-sale-actions { grid-template-columns: minmax(84px, .8fr) minmax(120px, 1.6fr) minmax(72px, .7fr) minmax(88px, .9fr) minmax(72px, .6fr) minmax(96px, .8fr) minmax(130px, .9fr); }
 .table-head { padding: 0 4px 10px; color: var(--muted); font-size: 11px; }
 .table-row { min-height: 52px; padding: 10px 4px; border-top: 1px solid var(--line-soft); color: #34413e; font-size: 12px; }
 .table-row strong { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
 .table-row .fui-Badge { width: fit-content; }
 .cell-party { overflow-wrap: anywhere; }
 .cell-action { justify-self: start; min-height: 34px; }
+.cell-sale-actions { display: flex; gap: 4px; justify-self: start; }
+.cell-sale-actions .fui-Button { min-height: 34px; min-width: 0; padding-inline: 8px; }
 
 .stock-card { min-height: 250px; }
 .stock-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line-soft); }
@@ -484,6 +488,9 @@ button { cursor: pointer; }
   .cell-amount { grid-column: 2; grid-row: 3; justify-self: end; font-size: 16px !important; }
   .cell-action { grid-column: 1 / -1; grid-row: 4; justify-self: stretch; min-height: 40px; margin-top: 10px; border: 1px solid var(--line); }
 
+  .cell-sale-actions { grid-column: 1 / -1; grid-row: 4; justify-self: stretch; display: flex; gap: 8px; margin-top: 10px; }
+  .cell-sale-actions .fui-Button { flex: 1; min-height: 40px; justify-content: center; border: 1px solid var(--line); }
+
   .product-row {
     grid-template-columns: 38px minmax(0, 1fr) auto;
     gap: 12px;
@@ -520,6 +527,8 @@ button { cursor: pointer; }
   .team-invoice-row > .fui-Text:nth-of-type(2) { grid-column: 1 / -1; grid-row: 3; }
   .team-invoice-row > strong:nth-of-type(2) { grid-column: 1; grid-row: 4; font-size: 15px; }
   .team-invoice-row > .fui-Button { grid-column: 1 / -1; grid-row: 5; width: 100%; justify-content: center; min-height: 40px; margin-top: 8px; border: 1px solid var(--line); }
+  .team-invoice-row .cell-sale-actions { grid-column: 1 / -1; grid-row: 6; display: flex; gap: 8px; margin-top: 6px; }
+  .team-invoice-row .cell-sale-actions .fui-Button { flex: 1; min-height: 40px; justify-content: center; border: 1px solid var(--line); }
 }
 
 /* ========================================= 760px — phone layout */

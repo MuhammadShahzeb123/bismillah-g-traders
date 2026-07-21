@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Badge,
   Button,
@@ -106,6 +106,7 @@ const nav = [
   { id: "suppliers", label: "Suppliers", icon: Building24Regular },
   { id: "accounting", label: "Accounting", icon: Wallet24Regular },
   { id: "reports", label: "Reports", icon: ChartMultiple24Regular },
+  { id: "sales-team", label: "Sales team", icon: People24Regular },
 ];
 
 function money(value) {
@@ -210,6 +211,32 @@ function statusColor(status) {
   if (status === "Paid" || status === "Posted") return "success";
   if (status === "Due" || status === "Low stock") return "warning";
   return "informative";
+}
+
+function isManagerRole(role) {
+  return role === "owner" || role === "admin";
+}
+
+function teamInvoiceToSale(invoice) {
+  const occurredAt = invoice?.occurred_at || invoice?.created_at || new Date().toISOString();
+  const payment = String(invoice?.payment_method || "cash").toLowerCase();
+  const method = (paymentOptions.find(([value]) => value.toLowerCase() === payment) || ["Cash"])[0];
+  const status = String(invoice?.status || "paid").toLowerCase() === "due" ? "Due" : "Paid";
+  return {
+    id: invoice?.invoice_number || invoice?.id || "Sales invoice",
+    databaseId: invoice?.id,
+    seller: invoice?.seller_name || "Salesperson",
+    customer: invoice?.customer_name || "Walk-in customer",
+    items: Array.isArray(invoice?.items) ? invoice.items : [],
+    amount: Number(invoice?.total) || 0,
+    subtotal: Number(invoice?.subtotal ?? invoice?.total) || 0,
+    status,
+    method,
+    time: new Intl.DateTimeFormat("en-PK", { hour: "numeric", minute: "2-digit" }).format(new Date(occurredAt)),
+    date: new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short" }).format(new Date(occurredAt)),
+    createdAt: occurredAt,
+    teamInvoice: true,
+  };
 }
 
 function SectionTitle({ title, description, action }) {
@@ -337,7 +364,7 @@ function EmptyState({ icon: Icon, title, description, action }) {
   return <div className="empty-state"><span className="empty-icon"><Icon /></span><strong>{title}</strong><Text>{description}</Text>{action}</div>;
 }
 
-function SalesView({ sales, onSell, onOpenInvoice }) {
+function SalesView({ sales, onSell, onOpenInvoice, personal = false }) {
   const [filter, setFilter] = useState("all");
   const visibleSales = useMemo(() => {
     if (filter === "paid") return sales.filter((sale) => sale.status === "Paid");
@@ -350,7 +377,7 @@ function SalesView({ sales, onSell, onOpenInvoice }) {
     due: ["Nothing outstanding", "Invoices marked pay later will be listed here."],
   }[filter];
   return <>
-    <SectionTitle title="Sales invoices" description="Record counter sales, invoice customers, and follow up on unpaid balances." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onSell}>New sale</Button>} />
+    <SectionTitle title={personal ? "My sales invoices" : "Sales invoices"} description={personal ? "Create invoices and review only the sales you have recorded." : "Record counter sales, invoice customers, and follow up on unpaid balances."} action={<Button appearance="primary" icon={<Add24Regular />} onClick={onSell}>New sale</Button>} />
     <div className="section-tabs">
       <TabList selectedValue={filter} onTabSelect={(_, data) => setFilter(data.value)}>
         <Tab value="all">All invoices</Tab>
@@ -462,6 +489,154 @@ function ReportsView() {
   </>;
 }
 
+function localDayKey(value) {
+  const date = new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function SalesTeamView({ members, invoices, cloudReady, loading, onInvite, onRemove, onRefresh, onOpenInvoice }) {
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [selectedSeller, setSelectedSeller] = useState("all");
+  const activeMembers = members.filter((member) => member.status === "active");
+  const totalsBySeller = useMemo(() => invoices.reduce((totals, invoice) => {
+    const sellerId = invoice.seller_id || invoice.seller_name;
+    totals[sellerId] = (totals[sellerId] || 0) + (Number(invoice.total) || 0);
+    return totals;
+  }, {}), [invoices]);
+  const totalTeamSales = invoices.reduce((sum, invoice) => sum + (Number(invoice.total) || 0), 0);
+  const todayKey = localDayKey(new Date());
+  const todaySales = invoices.filter((invoice) => localDayKey(invoice.occurred_at || invoice.created_at) === todayKey).reduce((sum, invoice) => sum + (Number(invoice.total) || 0), 0);
+  const topSeller = activeMembers.reduce((leader, member) => {
+    const total = totalsBySeller[member.user_id] || 0;
+    return !leader || total > leader.total ? { name: member.full_name, total } : leader;
+  }, null);
+  const chartInvoices = selectedSeller === "all" ? invoices : invoices.filter((invoice) => invoice.seller_id === selectedSeller);
+  const selectedMember = activeMembers.find((member) => member.user_id === selectedSeller);
+  const dailySales = useMemo(() => {
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() - (6 - index));
+      return date;
+    });
+    return days.map((date) => {
+      const key = localDayKey(date);
+      return {
+        key,
+        label: new Intl.DateTimeFormat("en-PK", { weekday: "short" }).format(date),
+        amount: chartInvoices.filter((invoice) => localDayKey(invoice.occurred_at || invoice.created_at) === key).reduce((sum, invoice) => sum + (Number(invoice.total) || 0), 0),
+      };
+    });
+  }, [chartInvoices]);
+  const chartMaximum = Math.max(...dailySales.map((day) => day.amount), 1);
+
+  return <>
+    <SectionTitle
+      title="Sales team"
+      description="Invite salespeople, review every invoice they create, and compare daily selling activity."
+      action={<div className="title-actions"><Button appearance="subtle" disabled={!cloudReady || loading} onClick={onRefresh}>Refresh</Button><Button appearance="primary" icon={<PersonAdd24Regular />} disabled={!cloudReady} onClick={() => setInviteOpen(true)}>Invite salesperson</Button></div>}
+    />
+    {!cloudReady ? <Card className="panel-card team-setup"><span className="team-setup-icon"><Warning24Regular /></span><div><strong>Connect Supabase to invite your sales team.</strong><Text>Email invitations and role-based reporting need secure cloud data.</Text></div></Card> : <>
+      <div className="metrics-grid team-metrics">
+        <Metric label="Sales team revenue" value={money(totalTeamSales)} detail={`${invoices.length} invoice${invoices.length === 1 ? "" : "s"}`} icon={Receipt24Regular} />
+        <Metric label="Today's team sales" value={money(todaySales)} detail={todaySales ? "Recorded today" : "No team sale today"} icon={Calendar20Regular} accent="blue" />
+        <Metric label="Active salespeople" value={String(activeMembers.length)} detail={`${members.filter((member) => member.status === "invited").length} invitation${members.filter((member) => member.status === "invited").length === 1 ? "" : "s"} pending`} icon={People24Regular} accent="amber" />
+        <Metric label="Top performer" value={topSeller?.name || "No sales yet"} detail={topSeller?.total ? money(topSeller.total) : "Waiting for first invoice"} icon={ArrowTrending24Regular} accent="rose" />
+      </div>
+      <div className="team-grid">
+        <Card className="team-chart-card">
+          <CardHeader header={<div><Text weight="semibold" size={500}>Daily sales activity</Text><Text className="team-member-caption">{selectedMember ? `${selectedMember.full_name}'s last seven days` : "The whole team's last seven days"}</Text></div>} action={<Dropdown className="team-chart-filter" aria-label="Choose salesperson for daily activity" value={selectedSeller === "all" ? "Entire team" : selectedMember?.full_name || "Selected salesperson"} selectedOptions={[selectedSeller]} onOptionSelect={(_, data) => setSelectedSeller(data.optionValue)}><Option value="all">Entire team</Option>{activeMembers.map((member) => <Option key={member.user_id} value={member.user_id}>{member.full_name}</Option>)}</Dropdown>} />
+          {chartInvoices.length ? <>
+            <div className="team-chart" aria-label="Daily sales activity for the last seven days">
+              {dailySales.map((day) => <div className="team-chart-column" key={day.key}><span title={`${day.label}: ${money(day.amount)}`} style={{ height: `${Math.max(8, Math.round(day.amount / chartMaximum * 100))}%` }} /></div>)}
+            </div>
+            <div className="team-chart-labels">{dailySales.map((day) => <span key={day.key}>{day.label}</span>)}</div>
+          </> : <EmptyState icon={ChartMultiple24Regular} title="No team invoices yet" description="Daily activity will appear after a salesperson posts an invoice." />}
+        </Card>
+        <Card className="team-insight-card">
+          <Text className="card-kicker">Owner view</Text>
+          <h2>See who is selling what.</h2>
+          <Text>Each invoice is attributed to its salesperson and keeps the products, quantities, and payment method.</Text>
+          <Button appearance="secondary" icon={<Receipt24Regular />} onClick={onRefresh} disabled={loading}>Update team data</Button>
+        </Card>
+      </div>
+      <Card className="panel-card team-members-card">
+        <CardHeader header={<div><Text weight="semibold" size={500}>Salespeople</Text><Text className="team-member-caption">Remove access at any time. Historical invoices stay available to owners.</Text></div>} />
+        {loading ? <EmptyState icon={People24Regular} title="Loading sales team" description="Getting the latest invitations and invoices." /> : members.length ? <div className="team-member-list">{members.map((member) => {
+          const memberTotal = totalsBySeller[member.user_id] || 0;
+          const memberInvoices = invoices.filter((invoice) => invoice.seller_id === member.user_id).length;
+          const pending = member.status === "invited";
+          return <div className="team-member-row" key={member.invitation_id || member.user_id || member.email}>
+            <span className="team-member-initial">{(member.full_name || member.email || "S").slice(0, 1).toUpperCase()}</span>
+            <div className="team-member-identity"><strong>{member.full_name || member.email}</strong><Text>{member.email || "Email is unavailable"}</Text></div>
+            <div className="team-member-stat team-member-invoices"><Text>{pending ? "Status" : "Invoices"}</Text><strong>{pending ? "Awaiting signup" : memberInvoices}</strong></div>
+            <div className="team-member-stat team-member-sales"><Text>{pending ? "Access" : "Sales"}</Text><strong>{pending ? "Not active" : money(memberTotal)}</strong></div>
+            <Badge appearance="tint" color={pending ? "warning" : "success"}>{pending ? "Invited" : "Active"}</Badge>
+            <Button className="delete-product-button" appearance="subtle" icon={<Delete20Regular />} onClick={() => onRemove(member)}>{pending ? "Revoke" : "Remove"}</Button>
+          </div>;
+        })}</div> : <EmptyState icon={People24Regular} title="No salespeople yet" description="Invite a salesperson by email to give them a restricted sales workspace." action={<Button appearance="primary" icon={<PersonAdd24Regular />} onClick={() => setInviteOpen(true)}>Invite salesperson</Button>} />}
+      </Card>
+      <TeamInvoiceList invoices={invoices} onOpenInvoice={onOpenInvoice} />
+    </>}
+    <InviteSalespersonDialog open={inviteOpen} onOpenChange={setInviteOpen} onInvite={onInvite} />
+  </>;
+}
+
+function TeamInvoiceList({ invoices, onOpenInvoice }) {
+  if (!invoices.length) return null;
+  return <Card className="panel-card team-invoices-card">
+    <CardHeader header={<div><Text weight="semibold" size={500}>Salesperson invoices</Text><Text className="team-member-caption">Every line keeps the products sold, invoice amount, and salesperson attribution.</Text></div>} />
+    <div className="team-invoice-table">
+      <div className="team-invoice-head"><Text>Invoice</Text><Text>Salesperson</Text><Text>Products</Text><Text>Amount</Text><Text>Status</Text><Text>Invoice</Text></div>
+      {invoices.map((invoice) => {
+        const sale = teamInvoiceToSale(invoice);
+        const products = sale.items.map((item) => `${item.name} × ${item.quantity}`).join(", ");
+        return <div className="team-invoice-row" key={invoice.id}>
+          <strong>{sale.id}</strong>
+          <Text>{sale.seller}</Text>
+          <Text title={products}>{products || "Products not available"}</Text>
+          <strong>{money(sale.amount)}</strong>
+          <Badge appearance="tint" color={statusColor(sale.status)}>{sale.status}</Badge>
+          <Button appearance="subtle" icon={<Print20Regular />} onClick={() => onOpenInvoice(sale)}>View invoice</Button>
+        </div>;
+      })}
+    </div>
+  </Card>;
+}
+
+function InviteSalespersonDialog({ open, onOpenChange, onInvite }) {
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!open) { setEmail(""); setMessage(""); setBusy(false); } }, [open]);
+  const sendInvitation = async () => {
+    if (!email.trim()) return;
+    setBusy(true);
+    setMessage("");
+    const result = await onInvite(email.trim());
+    setBusy(false);
+    if (result?.ok) onOpenChange(false);
+    else setMessage(result?.message || "The invitation could not be sent.");
+  };
+  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
+    <DialogSurface className="invite-dialog">
+      <DialogBody>
+        <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close invitation" onClick={() => onOpenChange(false)} />}>Invite a salesperson</DialogTitle>
+        <DialogContent>
+          <div className="dialog-intro"><Text>Restricted sales access</Text><span>They can create invoices and see only their own sales activity. Store totals, reports, costs, and accounting remain private.</span></div>
+          <Field label="Email address" required validationMessage={message || undefined} validationState={message ? "error" : "none"}>
+            <Input type="email" value={email} placeholder="name@example.com" onChange={(_, data) => setEmail(data.value)} onKeyDown={(event) => { if (event.key === "Enter") sendInvitation(); }} />
+          </Field>
+        </DialogContent>
+        <DialogActions>
+          <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button appearance="primary" icon={<PersonAdd24Regular />} disabled={!email.trim() || busy} onClick={sendInvitation}>{busy ? "Sending invitation" : "Send invitation"}</Button>
+        </DialogActions>
+      </DialogBody>
+    </DialogSurface>
+  </Dialog>;
+}
+
 function SettingsView({ cloudReady }) {
   return <>
     <SectionTitle title="Business settings" description="Configure this business and connect cloud storage before inviting more people." />
@@ -473,6 +648,7 @@ function QuickPartyPicker({ label, type, contacts, value, onChange, onCreate, em
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const create = () => {
+    if (typeof onCreate !== "function") return;
     const cleanName = name.trim();
     if (!cleanName) return;
     onCreate({ id: `c-${Date.now()}`, name: cleanName, phone: "No phone added", type, balance: 0 });
@@ -494,20 +670,21 @@ function QuickPartyPicker({ label, type, contacts, value, onChange, onCreate, em
           {contacts.map((contact) => <Option key={contact.id || contact.name} value={contact.name}>{contact.name}</Option>)}
         </Dropdown>
       </Field>
-      <Button appearance="secondary" icon={<Add24Regular />} onClick={() => setAdding((current) => !current)}>{adding ? "Close" : `New ${label.toLowerCase()}`}</Button>
+      {typeof onCreate === "function" ? <Button appearance="secondary" icon={<Add24Regular />} onClick={() => setAdding((current) => !current)}>{adding ? "Close" : `New ${label.toLowerCase()}`}</Button> : null}
     </div>
-    {adding ? <div className="quick-add-row">
+    {adding && typeof onCreate === "function" ? <div className="quick-add-row">
       <Input autoFocus value={name} onChange={(_, data) => setName(data.value)} placeholder={`${label} name`} onKeyDown={(event) => { if (event.key === "Enter") create(); }} />
       <Button appearance="primary" disabled={!name.trim()} onClick={create}>Add and select</Button>
     </div> : null}
   </div>;
 }
 
-function SaleDialog({ open, onOpenChange, products, customers, defaultSeller, onCreateCustomer, onAddProduct, onComplete }) {
+function SaleDialog({ open, onOpenChange, products, customers, defaultSeller, onCreateCustomer, onAddProduct, onComplete, lockSeller = false }) {
   const [cart, setCart] = useState([]);
   const [customer, setCustomer] = useState("Walk-in customer");
   const [seller, setSeller] = useState(defaultSeller || "Store staff");
   const [method, setMethod] = useState("Cash");
+  const [submitting, setSubmitting] = useState(false);
   useEffect(() => { if (open && defaultSeller) setSeller(defaultSeller); }, [defaultSeller, open]);
   const maxQuantity = (product, saleUnit) => Math.floor(Math.max(0, Number(product.stock) || 0) / itemsPerSaleUnit(product, saleUnit));
   const total = cart.reduce((sum, item) => sum + Number(item.unitPrice || 0) * Number(item.quantity || 0), 0);
@@ -534,7 +711,21 @@ function SaleDialog({ open, onOpenChange, products, customers, defaultSeller, on
   }));
   const removeLine = (id) => setCart((current) => current.filter((item) => item.id !== id));
   const cartIsValid = cart.length && cart.every((item) => Number.isInteger(Number(item.quantity)) && Number(item.quantity) > 0 && Number(item.quantity) <= maxQuantity(item, item.saleUnit));
-  const complete = () => { if (!cartIsValid || !seller.trim()) return; onComplete({ cart, customer, seller: seller.trim(), method, total }); setCart([]); setCustomer("Walk-in customer"); setSeller(defaultSeller || "Store staff"); setMethod("Cash"); onOpenChange(false); };
+  const complete = async () => {
+    if (!cartIsValid || !seller.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      const result = await onComplete({ cart, customer, seller: seller.trim(), method, total });
+      if (result === false) return;
+      setCart([]);
+      setCustomer("Walk-in customer");
+      setSeller(defaultSeller || "Store staff");
+      setMethod("Cash");
+      onOpenChange(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
@@ -546,7 +737,7 @@ function SaleDialog({ open, onOpenChange, products, customers, defaultSeller, on
               <div className="pos-products">
                 <div className="dialog-intro dialog-intro-action">
                   <div><Text>Select products</Text><span>Tap a product to add it to the invoice.</span></div>
-                  <Button appearance="subtle" icon={<Add24Regular />} onClick={onAddProduct}>New product</Button>
+                  {onAddProduct ? <Button appearance="subtle" icon={<Add24Regular />} onClick={onAddProduct}>New product</Button> : null}
                 </div>
                 <div className="pos-product-list">
                   {products.length ? products.map((product) => (
@@ -555,7 +746,7 @@ function SaleDialog({ open, onOpenChange, products, customers, defaultSeller, on
                       <div><strong>{product.name}</strong><small>{product.stock ? `${stockBreakdown(product)} available` : "Out of stock"}</small></div>
                       <b>{money(priceForSaleUnit(product, "item"))}<small>per item</small></b>
                     </button>
-                  )) : <EmptyState icon={Box24Regular} title="No products yet" description="Add a product before creating an invoice." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button>} />}
+                  )) : <EmptyState icon={Box24Regular} title="No products yet" description={onAddProduct ? "Add a product before creating an invoice." : "Ask the store owner to add products before creating an invoice."} action={onAddProduct ? <Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button> : null} />}
                 </div>
               </div>
 
@@ -584,9 +775,9 @@ function SaleDialog({ open, onOpenChange, products, customers, defaultSeller, on
                   )) : <EmptyState icon={Cart24Regular} title="Invoice is empty" description="Select a product to begin." />}
                 </div>
                 <div className="invoice-fields">
-                  <QuickPartyPicker label="Customer" type="Customer" contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} emptyLabel="Walk-in customer" />
+                  {lockSeller ? <Field label="Customer"><Input value={customer} onChange={(_, data) => setCustomer(data.value)} placeholder="Walk-in customer" /></Field> : <QuickPartyPicker label="Customer" type="Customer" contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} emptyLabel="Walk-in customer" />}
                   <Field label="Sold by" required>
-                    <Input value={seller} onChange={(_, data) => setSeller(data.value)} />
+                    <Input value={seller} disabled={lockSeller} onChange={(_, data) => setSeller(data.value)} />
                   </Field>
                   <Field label="Payment">
                     <Dropdown value={paymentLabel(method)} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}>
@@ -599,8 +790,8 @@ function SaleDialog({ open, onOpenChange, products, customers, defaultSeller, on
             </div>
           </DialogContent>
           <DialogActions>
-            <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button appearance="primary" disabled={!cartIsValid || !seller.trim()} onClick={complete}>Post invoice</Button>
+            <Button appearance="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button appearance="primary" disabled={!cartIsValid || !seller.trim() || submitting} onClick={complete}>{submitting ? "Posting invoice" : "Post invoice"}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>
@@ -754,8 +945,13 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
 }
 
 function ConfirmDeleteDialog({ target, onOpenChange, onConfirm }) {
-  const noun = target?.kind === "contact" ? "contact" : "product";
-  const consequence = target?.kind === "contact"
+  const isSalesperson = target?.kind === "salesperson";
+  const noun = isSalesperson ? "salesperson" : target?.kind === "contact" ? "contact" : "product";
+  const consequence = isSalesperson
+    ? target?.item?.status === "invited"
+      ? "The pending email invitation will be revoked. They will not be able to join this business with that invitation."
+      : "Their access is removed immediately. Historical invoices remain available to the owner for reporting."
+    : target?.kind === "contact"
     ? "You will no longer be able to pick them while recording a sale or a purchase. Invoices and ledger entries already recorded stay exactly as they are."
     : "It will no longer appear in the sale and purchase selectors. Invoices and ledger entries already recorded stay exactly as they are.";
   return (
@@ -769,14 +965,14 @@ function ConfirmDeleteDialog({ target, onOpenChange, onConfirm }) {
             <div className="delete-warning">
               <Warning24Regular />
               <div>
-                <strong>{target?.item?.name}</strong>
+                <strong>{target?.item?.full_name || target?.item?.name || target?.item?.email}</strong>
                 <Text>{consequence}</Text>
               </div>
             </div>
           </DialogContent>
           <DialogActions>
             <Button appearance="secondary" onClick={onOpenChange}>Keep {noun}</Button>
-            <Button className="danger-button" appearance="primary" icon={<Delete20Regular />} onClick={onConfirm}>Delete {noun}</Button>
+            <Button className="danger-button" appearance="primary" icon={<Delete20Regular />} onClick={onConfirm}>{isSalesperson ? target?.item?.status === "invited" ? "Revoke invitation" : "Remove access" : `Delete ${noun}`}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>
@@ -1050,8 +1246,13 @@ function AccountantApp() {
   const [hydrated, setHydrated] = useState(false);
   const [cloudBusinessId, setCloudBusinessId] = useState(null);
   const [cloudReady, setCloudReady] = useState(false);
+  const [memberRole, setMemberRole] = useState(isSupabaseConfigured ? null : "owner");
+  const [teamMembers, setTeamMembers] = useState([]);
+  const [teamInvoices, setTeamInvoices] = useState([]);
+  const [teamLoading, setTeamLoading] = useState(false);
 
   useEffect(() => {
+    if (supabase) return undefined;
     const stored = window.localStorage.getItem("bgt-books-v2");
     if (stored) {
       try { const data = JSON.parse(stored); setProducts((data.products || initialProducts).map(normalizeProduct)); setSales(data.sales || initialSales); setPurchases(data.purchases || initialPurchases); setJournals(data.journals || initialJournals); setContacts(data.contacts || initialContacts); } catch { /* Ignore stale local data and keep the empty workspace. */ }
@@ -1063,37 +1264,62 @@ function AccountantApp() {
     if (!supabase) return undefined;
     let cancelled = false;
     async function connectBusiness() {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData.user || cancelled) {
+        if (userError) setNotice("Cloud connection needs valid Supabase credentials.");
+        if (!cancelled) setHydrated(true);
+        return;
+      }
+      const user = userData.user;
       const { data: businesses, error: businessError } = await supabase.from("businesses").select("id, name").order("created_at", { ascending: true }).limit(1);
-      if (businessError || cancelled) { if (businessError) setNotice("Cloud connection needs valid Supabase credentials."); return; }
+      if (businessError || cancelled) { if (businessError) setNotice("Cloud connection needs valid Supabase credentials."); if (!cancelled) setHydrated(true); return; }
       let activeBusiness = businesses?.[0];
+      let createdBusiness = false;
       if (!activeBusiness) {
         const { data: newBusinessId, error: createError } = await supabase.rpc("create_business", { business_name: "My Store" });
-        if (createError || cancelled) { if (createError) setNotice("We could not create your cloud business."); return; }
+        if (createError || cancelled) { if (createError) setNotice("We could not create your cloud business."); if (!cancelled) setHydrated(true); return; }
         activeBusiness = { id: newBusinessId, name: "My Store" };
+        createdBusiness = true;
       }
-      const { data: snapshot, error: snapshotError } = await supabase.from("business_snapshots").select("payload").eq("business_id", activeBusiness.id).maybeSingle();
-      if (snapshotError || cancelled) { if (snapshotError) setNotice("Cloud data could not be loaded."); return; }
-      if (snapshot?.payload?.products) {
-        setProducts(snapshot.payload.products.map(normalizeProduct));
-        setSales(snapshot.payload.sales || []);
-        setPurchases(snapshot.payload.purchases || []);
-        setJournals(snapshot.payload.journals || []);
-        setContacts(snapshot.payload.contacts || initialContacts);
+      const { data: membership, error: membershipError } = await supabase.from("business_members").select("role").eq("business_id", activeBusiness.id).eq("user_id", user.id).maybeSingle();
+      const resolvedRole = membership?.role || (createdBusiness ? "owner" : null);
+      if (membershipError || !resolvedRole || cancelled) {
+        if (membershipError || !resolvedRole) setNotice("Your account does not have access to this business.");
+        if (!cancelled) setHydrated(true);
+        return;
+      }
+      if (isManagerRole(resolvedRole)) {
+        const { data: snapshot, error: snapshotError } = await supabase.from("business_snapshots").select("payload").eq("business_id", activeBusiness.id).maybeSingle();
+        if (snapshotError || cancelled) { if (snapshotError) setNotice("Cloud data could not be loaded."); if (!cancelled) setHydrated(true); return; }
+        if (snapshot?.payload?.products) {
+          setProducts(snapshot.payload.products.map(normalizeProduct));
+          setSales(snapshot.payload.sales || []);
+          setPurchases(snapshot.payload.purchases || []);
+          setJournals(snapshot.payload.journals || []);
+          setContacts(snapshot.payload.contacts || initialContacts);
+        }
+      } else if (resolvedRole === "salesperson") {
+        const { data: catalog, error: catalogError } = await supabase.rpc("get_sales_catalog", { target_business_id: activeBusiness.id });
+        if (catalogError || cancelled) { if (catalogError) setNotice("The sales catalog could not be loaded."); if (!cancelled) setHydrated(true); return; }
+        setProducts((Array.isArray(catalog) ? catalog : []).map(normalizeProduct));
       }
       setBusiness(activeBusiness.name);
+      setSellerName(user.user_metadata?.full_name || user.user_metadata?.name || user.email || "Store staff");
+      setMemberRole(resolvedRole);
       setCloudBusinessId(activeBusiness.id);
       setCloudReady(true);
+      setHydrated(true);
     }
     connectBusiness();
     return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem("bgt-books-v2", JSON.stringify({ products, sales, purchases, journals, contacts }));
+    if (hydrated && !supabase) window.localStorage.setItem("bgt-books-v2", JSON.stringify({ products, sales, purchases, journals, contacts }));
   }, [hydrated, products, sales, purchases, journals, contacts]);
 
   useEffect(() => {
-    if (!supabase || !cloudBusinessId || !cloudReady) return undefined;
+    if (!supabase || !cloudBusinessId || !cloudReady || !isManagerRole(memberRole)) return undefined;
     const timeout = window.setTimeout(() => {
       supabase.from("business_snapshots").upsert({
         business_id: cloudBusinessId,
@@ -1102,20 +1328,50 @@ function AccountantApp() {
       }).then(({ error }) => { if (error) setNotice("Cloud sync paused. Your local copy is still safe in this browser."); });
     }, 450);
     return () => window.clearTimeout(timeout);
-  }, [cloudBusinessId, cloudReady, products, sales, purchases, journals, contacts]);
+  }, [cloudBusinessId, cloudReady, memberRole, products, sales, purchases, journals, contacts]);
 
   useEffect(() => { if (!notice) return undefined; const timeout = window.setTimeout(() => setNotice(""), 3600); return () => window.clearTimeout(timeout); }, [notice]);
 
   useEffect(() => {
-    if (supabase) supabase.auth.getSession().then(({ data }) => {
-      const user = data.session?.user;
-      if (user) setSellerName(user.user_metadata?.full_name || user.user_metadata?.name || user.email || "Store staff");
-    }).catch(() => setNotice("Cloud connection needs valid Supabase credentials."));
-  }, []);
+    if (memberRole === "salesperson" && view !== "sales") setView("sales");
+  }, [memberRole, view]);
 
   const lowStockCount = useMemo(() => products.filter((product) => product.stock <= product.reorder).length, [products]);
   const customers = useMemo(() => contacts.filter((contact) => contact.type === "Customer" || contact.type === "Both"), [contacts]);
   const suppliers = useMemo(() => contacts.filter((contact) => contact.type === "Supplier" || contact.type === "Both"), [contacts]);
+  const refreshSalesTeam = useCallback(async () => {
+    if (!supabase || !cloudBusinessId || !cloudReady || !memberRole) return;
+    setTeamLoading(true);
+    try {
+      if (isManagerRole(memberRole)) {
+        const [membersResult, invoicesResult] = await Promise.all([
+          supabase.rpc("get_sales_team", { target_business_id: cloudBusinessId }),
+          supabase.from("sales_team_invoices").select("*").eq("business_id", cloudBusinessId).order("occurred_at", { ascending: false }),
+        ]);
+        if (membersResult.error || invoicesResult.error) {
+          setNotice("Sales team data could not be loaded. Apply the latest Supabase migration and try again.");
+          return;
+        }
+        setTeamMembers(membersResult.data || []);
+        setTeamInvoices(invoicesResult.data || []);
+      } else if (memberRole === "salesperson") {
+        const { data, error } = await supabase.from("sales_team_invoices").select("*").eq("business_id", cloudBusinessId).order("occurred_at", { ascending: false });
+        if (error) {
+          setNotice("Your sales invoices could not be loaded.");
+          return;
+        }
+        setTeamInvoices(data || []);
+        setSales((data || []).map(teamInvoiceToSale));
+      }
+    } finally {
+      setTeamLoading(false);
+    }
+  }, [cloudBusinessId, cloudReady, memberRole]);
+
+  useEffect(() => {
+    refreshSalesTeam();
+  }, [refreshSalesTeam]);
+
   const addContact = (contact) => {
     setContacts((current) => {
       const match = current.findIndex((item) => item.name.toLowerCase() === contact.name.toLowerCase());
@@ -1170,9 +1426,32 @@ function AccountantApp() {
     }
     setNotice(stockDifference === 0 ? `${normalizedProduct.name} updated.` : `${normalizedProduct.name} updated. Stock adjustment recorded.`);
   };
-  const confirmDelete = () => {
+  const revokeSalesperson = async (member) => {
+    if (!supabase || !cloudBusinessId) {
+      setNotice("Connect secure cloud data before changing sales-team access.");
+      return false;
+    }
+    const { error } = await supabase.rpc("revoke_sales_team_access", {
+      target_business_id: cloudBusinessId,
+      target_invitation_id: member.invitation_id || null,
+      target_user_id: member.user_id || null,
+    });
+    if (error) {
+      setNotice(error.message || "The salesperson could not be removed.");
+      return false;
+    }
+    setNotice(member.status === "invited" ? `Invitation for ${member.email} revoked.` : `${member.full_name || member.email} no longer has sales access.`);
+    await refreshSalesTeam();
+    return true;
+  };
+  const confirmDelete = async () => {
     if (!deleteTarget) return;
     const { kind, item } = deleteTarget;
+    if (kind === "salesperson") {
+      const removed = await revokeSalesperson(item);
+      if (removed) setDeleteTarget(null);
+      return;
+    }
     if (kind === "contact") {
       setContacts((current) => current.filter((contact) => (contact.id || contact.name) !== (item.id || item.name)));
       // Anything that pointed at this supplier falls back to the unassigned placeholder.
@@ -1198,6 +1477,52 @@ function AccountantApp() {
     setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Sales invoice ${id} / revenue ${money(total)} / COGS ${money(cost)}`, debit: total + cost, credit: total + cost, state: "Posted" }, ...current]);
     setSelectedInvoice(invoice);
     setNotice(`${id} posted. Inventory and ledger were updated.`);
+  };
+  const postSalespersonSale = async ({ cart, customer, method }) => {
+    if (!supabase || !cloudBusinessId) {
+      setNotice("Connect secure cloud data before posting a salesperson invoice.");
+      return false;
+    }
+    const { data, error } = await supabase.rpc("post_salesperson_invoice", {
+      target_business_id: cloudBusinessId,
+      target_customer: customer,
+      target_payment_method: method.toLowerCase(),
+      target_items: cart.map((item) => ({ productId: item.id, quantity: Number(item.quantity), saleUnit: item.saleUnit || "item" })),
+    });
+    if (error || !data) {
+      setNotice(error?.message || "The invoice could not be posted. Please try again.");
+      return false;
+    }
+    const invoice = teamInvoiceToSale(data);
+    setSales((current) => [invoice, ...current]);
+    setTeamInvoices((current) => [data, ...current]);
+    setProducts((current) => current.map((product) => {
+      const line = cart.find((item) => item.id === product.id);
+      return line ? { ...product, stock: Math.max(0, Number(product.stock || 0) - itemQuantityForLine(line)) } : product;
+    }));
+    setSelectedInvoice(invoice);
+    setNotice(`${invoice.id} posted. Your sales report has been updated.`);
+    return true;
+  };
+  const inviteSalesperson = async (email) => {
+    if (!supabase || !cloudBusinessId) return { ok: false, message: "Connect secure cloud data before inviting a salesperson." };
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) return { ok: false, message: "Please sign in again before sending an invitation." };
+      const response = await fetch("/api/sales-team/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ businessId: cloudBusinessId, email }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) return { ok: false, message: result.message || "The invitation could not be sent." };
+      setNotice(result.message || `Invitation sent to ${email}.`);
+      await refreshSalesTeam();
+      return { ok: true };
+    } catch {
+      return { ok: false, message: "The invitation could not be sent. Check your connection and try again." };
+    }
   };
   const postPurchase = ({ product, supplier, purchaseUnit, quantity, quantityInItems, cost, total, status }) => {
     const id = nextReference("PUR", purchases);
@@ -1231,15 +1556,25 @@ function AccountantApp() {
     if (!selectedInvoice) return;
     try { printInvoice(selectedInvoice, business); } catch (error) { setNotice(error.message || "The print window could not be opened."); }
   };
+  const manager = isManagerRole(memberRole);
+  const salesperson = memberRole === "salesperson";
+  const visibleNav = manager ? nav : nav.filter((item) => item.id === "sales");
+  const mobileItems = salesperson
+    ? visibleNav
+    : [nav.find((item) => item.id === "overview"), nav.find((item) => item.id === "sales"), nav.find((item) => item.id === "sales-team"), nav.find((item) => item.id === "inventory")].filter(Boolean);
+
+  if (supabase && !hydrated) return <main className="auth-loading"><span></span><span></span><span></span></main>;
+
   const content = {
     overview: <Dashboard sales={sales} products={products} onSell={() => setSaleOpen(true)} onAddProduct={() => openProduct()} onAddExpense={() => setExpenseOpen(true)} setView={setView} />,
-    sales: <SalesView sales={sales} onSell={() => setSaleOpen(true)} onOpenInvoice={setSelectedInvoice} />,
+    sales: <SalesView sales={sales} personal={salesperson} onSell={() => setSaleOpen(true)} onOpenInvoice={setSelectedInvoice} />,
     purchases: <PurchasesView purchases={purchases} onPurchase={() => setPurchaseOpen(true)} />,
     inventory: <InventoryView products={products} onAddProduct={() => openProduct()} onEditProduct={editProduct} onDeleteProduct={(product) => setDeleteTarget({ kind: "product", item: product })} />,
     contacts: <ContactsView contacts={contacts} onAddCustomer={() => openContact("Customer")} onAddSupplier={() => openContact("Supplier")} onEditContact={editContact} onDeleteContact={(contact) => setDeleteTarget({ kind: "contact", item: contact })} />,
     suppliers: <SuppliersView contacts={contacts} onAddSupplier={() => openContact("Supplier")} onEditContact={editContact} onDeleteContact={(contact) => setDeleteTarget({ kind: "contact", item: contact })} />,
     accounting: <AccountingView journals={journals} onJournal={() => setJournalOpen(true)} onExpense={() => setExpenseOpen(true)} />,
     reports: <ReportsView />,
+    "sales-team": <SalesTeamView members={teamMembers} invoices={teamInvoices} cloudReady={cloudReady} loading={teamLoading} onInvite={inviteSalesperson} onRemove={(member) => setDeleteTarget({ kind: "salesperson", item: member })} onRefresh={refreshSalesTeam} onOpenInvoice={setSelectedInvoice} />,
     settings: <SettingsView cloudReady={cloudReady} />,
   }[view];
 
@@ -1247,27 +1582,27 @@ function AccountantApp() {
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark"><Building24Regular /></span><div><strong>Bismillah G.</strong><Text>Store accountant</Text></div></div>
       <button className="business-switcher" onClick={() => !cloudReady && setBusiness(business === "Bismillah G. Traders" ? "Bismillah G. Mart" : "Bismillah G. Traders")}><span>{business.slice(0, 1)}</span><div><strong>{business}</strong><Text>PKR / Current period</Text></div><ChevronDown16Regular /></button>
-      <nav className="sidebar-nav">{nav.map((item) => {
+      <nav className="sidebar-nav">{visibleNav.map((item) => {
         const Icon = item.icon;
         return <button className={view === item.id ? "nav-item active" : "nav-item"} onClick={() => setView(item.id)} key={item.id}><Icon /><span>{item.label}</span>{item.id === "inventory" && lowStockCount ? <Badge appearance="filled" color="warning">{lowStockCount}</Badge> : null}</button>;
       })}</nav>
-      <div className="sidebar-bottom"><button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => setView("settings")}><Settings24Regular /><span>Settings</span></button><div className="owner"><span>{sellerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{sellerName}</strong><Text>Seller</Text></div></div></div>
+      <div className="sidebar-bottom">{manager ? <button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => setView("settings")}><Settings24Regular /><span>Settings</span></button> : null}<div className="owner"><span>{sellerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{sellerName}</strong><Text>{salesperson ? "Salesperson" : "Owner"}</Text></div></div></div>
     </aside>
     <section className="mobile-bar"><div className="brand-mark"><Building24Regular /></div><Text>{business}</Text><Button appearance="subtle" icon={<Search20Regular />} aria-label="Search records" /></section>
     <section className="workspace">
-      <header className="topbar"><div className="crumb"><Text>Business ledger</Text><span>/</span><strong>{nav.find((item) => item.id === view)?.label || "Settings"}</strong></div><div className="top-actions"><div className={cloudReady ? "sync-state synced" : "sync-state"}><span></span>{cloudReady ? "Cloud sync active" : "Saved locally"}</div><Button appearance="subtle" icon={<Print20Regular />}>Print</Button><Button appearance="subtle" icon={<Search20Regular />} aria-label="Search records" /></div></header>
+      <header className="topbar"><div className="crumb"><Text>{salesperson ? "My sales workspace" : "Business ledger"}</Text><span>/</span><strong>{nav.find((item) => item.id === view)?.label || "Settings"}</strong></div><div className="top-actions"><div className={cloudReady ? "sync-state synced" : "sync-state"}><span></span>{cloudReady ? "Cloud sync active" : "Saved locally"}</div>{manager ? <Button appearance="subtle" icon={<Print20Regular />}>Print</Button> : null}<Button appearance="subtle" icon={<Search20Regular />} aria-label="Search records" /></div></header>
       <div className="page-content">{content}</div>
     </section>
-    <nav className="mobile-nav">{[nav[0], nav[1], nav[3], nav[4]].map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => setView(item.id)}><Icon /><span>{item.label}</span></button>; })}<button className="mobile-sell" onClick={() => setSaleOpen(true)}><Add24Regular /><span>Sell</span></button></nav>
+    <nav className={salesperson ? "mobile-nav salesperson-mobile-nav" : "mobile-nav"}>{mobileItems.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => setView(item.id)}><Icon /><span>{item.label}</span></button>; })}<button className="mobile-sell" onClick={() => setSaleOpen(true)}><Add24Regular /><span>Sell</span></button></nav>
     {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
-    <SaleDialog open={saleOpen} onOpenChange={setSaleOpen} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={addContact} onAddProduct={() => openProduct("sale")} onComplete={postSale} />
+    <SaleDialog open={saleOpen} onOpenChange={setSaleOpen} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={manager ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
     <InvoiceDialog invoice={selectedInvoice} business={business} busy={invoiceBusy} onOpenChange={() => setSelectedInvoice(null)} onPrint={handleInvoicePrint} onDownload={handleInvoiceDownload} />
-    <ProductDialog open={productOpen} product={selectedProduct} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
+    {manager ? <><ProductDialog open={productOpen} product={selectedProduct} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
     <ConfirmDeleteDialog target={deleteTarget} onOpenChange={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
     <ExpenseDialog open={expenseOpen} onOpenChange={setExpenseOpen} onAdd={postExpense} />
     <PurchaseDialog open={purchaseOpen} onOpenChange={setPurchaseOpen} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
     <ContactDialog open={contactOpen} defaultType={contactType} contact={selectedContact} onOpenChange={changeContactDialog} onSave={saveContact} />
-    <JournalDialog open={journalOpen} onOpenChange={setJournalOpen} onAdd={postJournal} />
+    <JournalDialog open={journalOpen} onOpenChange={setJournalOpen} onAdd={postJournal} /></> : null}
   </main>;
 }
 

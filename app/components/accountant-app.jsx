@@ -52,6 +52,16 @@ import {
 } from "@fluentui/react-icons";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase-client";
 import { downloadInvoicePdf, invoiceLines, printInvoice } from "@/app/lib/invoice-document";
+import { useAppPasscode } from "@/app/components/app-passcode-lock";
+import AddStockDialog from "@/app/components/add-stock-dialog";
+import { EnhancedSaleDialog, EnhancedSaleEditDialog } from "@/app/components/sales-invoice-dialogs";
+import {
+  calculateSaleLine,
+  calculateStockReceiptLine,
+  itemQuantityForLine as pricingItemQuantityForLine,
+  lineQuantityLabel,
+  productPackFormula,
+} from "@/app/lib/sale-pricing";
 
 const currency = new Intl.NumberFormat("en-PK", {
   style: "currency",
@@ -144,10 +154,8 @@ function priceForSaleUnit(product, saleUnit) {
   return itemPrice;
 }
 
-function itemQuantityForLine(line) {
-  const recorded = Number(line?.quantityInItems);
-  if (Number.isFinite(recorded) && recorded > 0) return recorded;
-  return Math.max(0, Number(line?.quantity) || 0) * itemsPerSaleUnit(line, line?.saleUnit || "item");
+function itemQuantityForLine(line, product = line) {
+  return pricingItemQuantityForLine(line, product);
 }
 
 function normalizeProduct(product) {
@@ -187,6 +195,30 @@ function unitCost(product) {
   const cost = Number(product?.cost);
   if (Number.isFinite(cost) && cost > 0) return cost;
   return priceForSaleUnit(product, "item");
+}
+
+function serializeSaleLine(item, product = item) {
+  const pricing = calculateSaleLine(product, item);
+  return {
+    id: item.id,
+    productId: item.id,
+    name: item.name,
+    sku: item.sku,
+    piecesPerCarton: wholeNumber(product.piecesPerCarton),
+    itemsPerPiece: wholeNumber(product.itemsPerPiece),
+    cartonQuantity: pricing.cartons,
+    pieceQuantity: pricing.pieces,
+    itemQuantity: pricing.items,
+    saleUnit: pricing.saleUnit,
+    unit: pricing.unit,
+    quantity: pricing.quantity,
+    quantityInItems: pricing.quantityInItems,
+    applyWholesaleRate: Boolean(item.applyWholesaleRate),
+    pricingMode: pricing.pricingMode,
+    wholesalePiecePrice: pricing.wholesalePiecePrice,
+    unitPrice: pricing.unitPrice,
+    lineTotal: pricing.lineTotal,
+  };
 }
 
 // Skips the placeholder values so a product without a SKU never shows a dangling separator.
@@ -305,7 +337,7 @@ function RecordsTable({ rows, type = "sale", onOpenInvoice, onEditSale, onDelete
   );
 }
 
-function Dashboard({ sales, products, onSell, onAddProduct, onAddExpense, setView }) {
+function Dashboard({ sales, products, onSell, onAddStock, onAddProduct, onAddExpense, setView }) {
   const todaySales = sales.reduce((sum, sale) => sum + sale.amount, 0);
   const paidSales = sales.filter((sale) => sale.status === "Paid").reduce((sum, sale) => sum + sale.amount, 0);
   const lowStock = products.filter((product) => product.stock <= product.reorder);
@@ -315,7 +347,7 @@ function Dashboard({ sales, products, onSell, onAddProduct, onAddExpense, setVie
       <SectionTitle
         title="A clear picture of today."
         description="Track money, stock, and outstanding balances before they become problems."
-        action={<div className="title-actions"><Button appearance="subtle" icon={<DocumentAdd24Regular />} onClick={onAddExpense}>Add expense</Button><Button appearance="primary" icon={<Add24Regular />} onClick={onSell}>New sale</Button></div>}
+        action={<div className="title-actions"><Button appearance="subtle" icon={<DocumentAdd24Regular />} onClick={onAddExpense}>Add expense</Button><Button appearance="secondary" icon={<Box24Regular />} onClick={onAddStock}>Add stock</Button><Button appearance="primary" icon={<Add24Regular />} onClick={onSell}>New sale</Button></div>}
       />
 
       <div className="metrics-grid">
@@ -340,7 +372,8 @@ function Dashboard({ sales, products, onSell, onAddProduct, onAddExpense, setVie
           <Text>Every entry records the stock and financial impact together.</Text>
           <div className="quick-actions">
             <Button icon={<Receipt24Regular />} onClick={onSell}>Record sale</Button>
-            <Button icon={<Box24Regular />} onClick={onAddProduct}>Add product</Button>
+            <Button icon={<Box24Regular />} onClick={onAddStock}>Add stock</Button>
+            <Button icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button>
             <Button icon={<DocumentAdd24Regular />} onClick={onAddExpense}>Record expense</Button>
           </div>
         </Card>
@@ -398,12 +431,12 @@ function SalesView({ sales, onSell, onOpenInvoice, onEditSale, onDeleteSale, per
 
 function PurchasesView({ purchases, onPurchase }) {
   return <>
-    <SectionTitle title="Purchases" description="Bring stock in, track supplier bills, and keep your inventory value accurate." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onPurchase}>New purchase</Button>} />
-    <Card className="panel-card"><RecordsTable rows={purchases} type="purchase" emptyTitle="No purchases yet" emptyDescription="Record a stock purchase to update quantities and average cost." emptyAction={<Button appearance="primary" icon={<Add24Regular />} onClick={onPurchase}>Record a purchase</Button>} /></Card>
+    <SectionTitle title="Purchases" description="Bring stock in, track supplier bills, and keep your inventory value accurate." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onPurchase}>Add stock</Button>} />
+    <Card className="panel-card"><RecordsTable rows={purchases} type="purchase" emptyTitle="No purchases yet" emptyDescription="Record stock received to update quantities and average cost." emptyAction={<Button appearance="primary" icon={<Add24Regular />} onClick={onPurchase}>Add stock</Button>} /></Card>
   </>;
 }
 
-function InventoryView({ products, onAddProduct, onEditProduct, onDeleteProduct }) {
+function InventoryView({ products, onAddStock, onAddProduct, onEditProduct, onDeleteProduct }) {
   const [query, setQuery] = useState("");
   const stockValue = products.reduce((sum, product) => sum + (Number(product.stock) || 0) * unitCost(product), 0);
   const filteredProducts = useMemo(() => {
@@ -412,7 +445,7 @@ function InventoryView({ products, onAddProduct, onEditProduct, onDeleteProduct 
     return products.filter((product) => [product.name, product.sku, product.supplier].some((value) => String(value || "").toLowerCase().includes(cleanQuery)));
   }, [products, query]);
   return <>
-    <SectionTitle title="Inventory" description="Stock is kept in individual items and shown as cartons, pieces, and items when needed." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button>} />
+    <SectionTitle title="Inventory" description="Stock is kept in individual items and shown as cartons, pieces, and items when needed." action={<div className="title-actions"><Button appearance="secondary" icon={<Box24Regular />} onClick={onAddStock}>Add stock</Button><Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button></div>} />
     <div className="inventory-summary"><Metric label="Stock value" value={money(stockValue)} detail="Items × average cost" icon={Box24Regular} /><Metric label="Low stock items" value={String(products.filter((product) => product.stock <= product.reorder).length)} detail="Need attention" trend="down" icon={Warning24Regular} accent="amber" /></div>
     <Card className="panel-card product-panel">
       <div className="product-table-head"><div><Text weight="semibold" size={500}>Products</Text><Text>Weighted-average costing</Text></div><div className="search-field"><Search20Regular /><Input aria-label="Search products" placeholder="Find a product" value={query} onChange={(_, data) => setQuery(data.value)} /></div></div>
@@ -420,7 +453,7 @@ function InventoryView({ products, onAddProduct, onEditProduct, onDeleteProduct 
         {filteredProducts.length ? filteredProducts.map((product) => <div className="product-row" key={product.id}>
           <div className="product-mark">{product.name.slice(0, 1)}</div>
           <div className="product-identity"><strong>{product.name}</strong><Text>{productMeta(product)}</Text></div>
-          <div className="product-stats"><div><Text>On hand</Text><strong title={`${product.stock} items`}>{stockBreakdown(product)}</strong></div><div><Text>Avg. item cost</Text><strong>{money(unitCost(product))}</strong></div><div><Text>Item price</Text><strong>{money(priceForSaleUnit(product, "item"))}</strong></div></div>
+    <div className="product-stats"><div><Text>On hand</Text><strong title={`${product.stock} units`}>{stockBreakdown(product)}</strong></div><div><Text>Avg. unit cost</Text><strong>{money(unitCost(product))}</strong></div><div><Text>Piece price</Text><strong>{money(priceForSaleUnit(product, "piece"))}</strong></div></div>
           <Badge className="product-status" appearance="tint" color={product.stock <= product.reorder ? "warning" : "success"}>{product.stock <= product.reorder ? "Low stock" : "In stock"}</Badge>
           <div className="product-actions"><Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditProduct(product)}>Edit</Button><Button className="delete-product-button" appearance="subtle" icon={<Delete20Regular />} onClick={() => onDeleteProduct(product)}>Delete</Button></div>
         </div>) : products.length ? <EmptyState icon={Search20Regular} title="No matching products" description="Try a different name, SKU, or supplier." action={<Button appearance="subtle" onClick={() => setQuery("")}>Clear search</Button>} /> : <EmptyState icon={Box24Regular} title="No products yet" description="Add a product to start tracking stock and creating invoices." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add your first product</Button>} />}
@@ -647,10 +680,37 @@ function InviteSalespersonDialog({ open, onOpenChange, onInvite }) {
   </Dialog>;
 }
 
-function SettingsView({ cloudReady }) {
+function SettingsView({ cloudReady, canManage = true }) {
+  const { changePasscode, lockNow } = useAppPasscode();
+  const [currentPasscode, setCurrentPasscode] = useState("");
+  const [newPasscode, setNewPasscode] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [passcodeMessage, setPasscodeMessage] = useState("");
+  const [updatingPasscode, setUpdatingPasscode] = useState(false);
+  const savePasscode = async () => {
+    if (updatingPasscode) return;
+    if (newPasscode !== confirmation) {
+      setPasscodeMessage("The new passcode and confirmation must match.");
+      return;
+    }
+    setUpdatingPasscode(true);
+    const result = await changePasscode(currentPasscode, newPasscode);
+    setUpdatingPasscode(false);
+    setPasscodeMessage(result.message);
+    if (result.ok) {
+      setCurrentPasscode("");
+      setNewPasscode("");
+      setConfirmation("");
+    }
+  };
+
   return <>
-    <SectionTitle title="Business settings" description="Configure this business and connect cloud storage before inviting more people." />
-    <div className="settings-grid"><Card className="panel-card settings-card"><h2>Business profile</h2><Field label="Business name"><Input defaultValue="Bismillah G. Traders" /></Field><Field label="Currency"><Dropdown defaultValue="Pakistani Rupee"><Option>Pakistani Rupee (PKR)</Option></Dropdown></Field><Button appearance="primary">Save changes</Button></Card><Card className="panel-card settings-card"><h2>Cloud data</h2><div className={`connection-state ${cloudReady ? "ready" : "demo"}`}>{cloudReady ? <CheckmarkCircle20Filled /> : <Warning24Regular />}<div><strong>{cloudReady ? "Supabase connected" : "Local-only storage"}</strong><Text>{cloudReady ? "Your authenticated data is ready to sync." : "Add your Supabase environment variables to enable protected cloud storage."}</Text></div></div><Button appearance="subtle" icon={<ArrowDownload20Regular />}>Export backup</Button></Card></div>
+    <SectionTitle title={canManage ? "Business settings" : "App settings"} description={canManage ? "Configure this business and connect cloud storage before inviting more people." : "Change the device passcode that protects this sales workspace."} />
+    <div className="settings-grid">
+      {canManage ? <Card className="panel-card settings-card"><h2>Business profile</h2><Field label="Business name"><Input defaultValue="Bismillah G. Traders" /></Field><Field label="Currency"><Dropdown defaultValue="Pakistani Rupee"><Option>Pakistani Rupee (PKR)</Option></Dropdown></Field><Button appearance="primary">Save changes</Button></Card> : null}
+      <Card className="panel-card settings-card"><h2>App passcode</h2><Text className="settings-card-copy">Protect this device with a 4 to 8 digit passcode. The default passcode is 7860 until you change it.</Text><div className="passcode-settings-fields"><Field label="Current passcode"><Input type="password" inputMode="numeric" autoComplete="current-password" value={currentPasscode} onChange={(_, data) => setCurrentPasscode(data.value.replace(/\D/g, "").slice(0, 8))} /></Field><Field label="New passcode"><Input type="password" inputMode="numeric" autoComplete="new-password" value={newPasscode} onChange={(_, data) => setNewPasscode(data.value.replace(/\D/g, "").slice(0, 8))} /></Field><Field label="Confirm new passcode"><Input type="password" inputMode="numeric" autoComplete="new-password" value={confirmation} onChange={(_, data) => setConfirmation(data.value.replace(/\D/g, "").slice(0, 8))} /></Field></div>{passcodeMessage ? <Text className="settings-inline-message" role="status">{passcodeMessage}</Text> : null}<div className="settings-card-actions"><Button appearance="primary" disabled={!currentPasscode || !newPasscode || !confirmation || updatingPasscode} onClick={savePasscode}>{updatingPasscode ? "Updating passcode" : "Update passcode"}</Button><Button appearance="subtle" onClick={lockNow}>Lock app now</Button></div></Card>
+      {canManage ? <Card className="panel-card settings-card"><h2>Cloud data</h2><div className={`connection-state ${cloudReady ? "ready" : "demo"}`}>{cloudReady ? <CheckmarkCircle20Filled /> : <Warning24Regular />}<div><strong>{cloudReady ? "Supabase connected" : "Local-only storage"}</strong><Text>{cloudReady ? "Your authenticated data is ready to sync." : "Add your Supabase environment variables to enable protected cloud storage."}</Text></div></div><Button appearance="subtle" icon={<ArrowDownload20Regular />}>Export backup</Button></Card> : null}
+    </div>
   </>;
 }
 
@@ -941,7 +1001,7 @@ function SaleEditDialog({ open, onOpenChange, products, customers, sale, onCreat
 function InvoiceDialog({ invoice, business, busy, onOpenChange, onPrint, onDownload, onEdit, onDelete }) {
   if (!invoice) return null;
   const lines = invoiceLines(invoice);
-  return <Dialog open={Boolean(invoice)} onOpenChange={(_, data) => { if (!data.open) onOpenChange(); }}><DialogSurface className="invoice-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close invoice" onClick={onOpenChange} />}>Sales invoice {invoice.id}</DialogTitle><DialogContent><article className="invoice-paper"><header className="invoice-head"><div><span className="invoice-brand">{business}</span><Text>Sales invoice</Text></div><div><strong>{invoice.id}</strong><Text>{invoice.date || invoice.createdAt || "Recorded sale"}</Text></div></header><section className="invoice-meta"><div><Text>Customer</Text><strong>{invoice.customer || "Walk-in customer"}</strong></div><div><Text>Sold by</Text><strong>{invoice.seller || "Store staff"}</strong></div><div><Text>Payment</Text><strong>{invoice.method || "Not recorded"}</strong></div><div><Text>Status</Text><Badge appearance="tint" color={statusColor(invoice.status)}>{invoice.status || "Paid"}</Badge></div></section><div className="invoice-table"><div className="invoice-table-head"><Text>Product</Text><Text>Quantity</Text><Text>Unit price</Text><Text>Total</Text></div>{lines.map((line) => <div className="invoice-line" key={line.id || line.name}><strong>{line.name || "Product"}</strong><Text>{line.quantity || 0} {line.unit || ""}</Text><Text>{money(line.unitPrice)}</Text><strong>{money(line.lineTotal)}</strong></div>)}</div><footer className="invoice-total"><span>Invoice total</span><strong>{money(invoice.amount)}</strong></footer></article></DialogContent><DialogActions>{onDelete ? <Button className="danger-button" appearance="secondary" icon={<Delete20Regular />} onClick={onDelete}>Delete</Button> : null}{onEdit ? <Button appearance="secondary" icon={<Edit20Regular />} onClick={onEdit}>Edit</Button> : null}<Button appearance="secondary" icon={<Print20Regular />} onClick={onPrint}>Print</Button><Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={busy} onClick={onDownload}>{busy ? "Creating PDF" : "Download PDF"}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+  return <Dialog open={Boolean(invoice)} onOpenChange={(_, data) => { if (!data.open) onOpenChange(); }}><DialogSurface className="invoice-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close invoice" onClick={onOpenChange} />}>Sales invoice {invoice.id}</DialogTitle><DialogContent><article className="invoice-paper"><header className="invoice-head"><div><span className="invoice-brand">{business}</span><Text>Sales invoice</Text></div><div><strong>{invoice.id}</strong><Text>{invoice.date || invoice.createdAt || "Recorded sale"}</Text></div></header><section className="invoice-meta"><div><Text>Customer</Text><strong>{invoice.customer || "Walk-in customer"}</strong></div><div><Text>Sold by</Text><strong>{invoice.seller || "Store staff"}</strong></div><div><Text>Payment</Text><strong>{invoice.method || "Not recorded"}</strong></div><div><Text>Status</Text><Badge appearance="tint" color={statusColor(invoice.status)}>{invoice.status || "Paid"}</Badge></div></section><div className="invoice-table"><div className="invoice-table-head"><Text>#</Text><Text>Product</Text><Text>Quantity &amp; unit</Text><Text>Total</Text></div>{lines.map((line, index) => <div className="invoice-line" key={line.id || `${line.name}-${index}`}><Text className="invoice-line-number">{index + 1}</Text><div className="invoice-product-cell"><strong>{line.name || "Product"}</strong><Text>{productPackFormula(line)}</Text></div><Text className="invoice-line-quantity">{lineQuantityLabel(line)}</Text><strong>{money(line.lineTotal)}</strong></div>)}</div><footer className="invoice-total"><span>Invoice total</span><strong>{money(invoice.amount)}</strong></footer></article></DialogContent><DialogActions>{onDelete ? <Button className="danger-button" appearance="secondary" icon={<Delete20Regular />} onClick={onDelete}>Delete</Button> : null}{onEdit ? <Button appearance="secondary" icon={<Edit20Regular />} onClick={onEdit}>Edit</Button> : null}<Button appearance="secondary" icon={<Print20Regular />} onClick={onPrint}>Print</Button><Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={busy} onClick={onDownload}>{busy ? "Creating PDF" : "Download PDF"}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
 }
 
 function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplier, onSave }) {
@@ -972,10 +1032,10 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
   const change = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const validPrice = (value) => value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
   const validPackageSize = (value) => Number.isInteger(Number(value)) && Number(value) >= 1;
-  const canSave = Boolean(form.name.trim()) && validPackageSize(form.piecesPerCarton) && validPackageSize(form.itemsPerPiece) && validPrice(form.cartonPrice) && validPrice(form.piecePrice) && validPrice(form.itemPrice);
+  const canSave = Boolean(form.name.trim()) && validPackageSize(form.piecesPerCarton) && validPackageSize(form.itemsPerPiece) && validPrice(form.cartonPrice) && validPrice(form.piecePrice);
   const submit = () => {
     if (!canSave) return;
-    const itemPrice = Number(form.itemPrice);
+    const itemPrice = Number(form.piecePrice) / Math.max(1, wholeNumber(form.itemsPerPiece));
     onSave({
       id: product?.id || `p-${Date.now()}`,
       name: form.name.trim(),
@@ -1009,7 +1069,7 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
             <Text className="dialog-helper">
               {isEditing
                 ? "Stock is stored as individual items. Changing the count posts the difference to the accounting journal automatically."
-                : "Set the carton, piece, and item prices once. Sales will use the right price when staff chooses a unit."}
+                : "Set the carton and piece prices once. Sales will use the right price for the selected quantity."}
             </Text>
 
             <div className="form-grid">
@@ -1027,7 +1087,7 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
                 <Field label="Pieces in one carton" required>
                   <Input type="number" inputMode="numeric" min="1" step="1" value={form.piecesPerCarton} onChange={(_, data) => change("piecesPerCarton", data.value)} />
                 </Field>
-                <Field label="Items in one piece" required>
+                <Field label="Units in one piece" required>
                   <Input type="number" inputMode="numeric" min="1" step="1" value={form.itemsPerPiece} onChange={(_, data) => change("itemsPerPiece", data.value)} />
                 </Field>
                 <Field label="Carton price (PKR)" required>
@@ -1036,11 +1096,8 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
                 <Field label="Piece price (PKR)" required>
                   <Input type="number" inputMode="decimal" min="0" value={form.piecePrice} onChange={(_, data) => change("piecePrice", data.value)} placeholder="0" />
                 </Field>
-                <Field label="Item price (PKR)" required>
-                  <Input type="number" inputMode="decimal" min="0" value={form.itemPrice} onChange={(_, data) => change("itemPrice", data.value)} placeholder="0" />
-                </Field>
               </div>
-              <Text className="package-pricing-note">1 carton = {wholeNumber(form.piecesPerCarton)} pieces = {wholeNumber(form.piecesPerCarton) * wholeNumber(form.itemsPerPiece)} items.</Text>
+              <Text className="package-pricing-note">1 carton = {wholeNumber(form.piecesPerCarton)} pieces. The item count is kept internally for stock tracking.</Text>
             </section>
 
             <div className="product-supplier-field">
@@ -1054,7 +1111,7 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
 
             {showDetails ? (
               <div className="form-grid details-grid">
-                <Field label="Item cost (PKR)" hint="Uses the item selling price when blank">
+                <Field label="Unit cost (PKR)" hint="Uses the piece price per item when blank">
                   <Input type="number" inputMode="decimal" min="0" value={form.cost} onChange={(_, data) => change("cost", data.value)} placeholder={form.itemPrice || "0"} />
                 </Field>
                 <Field label="Low-stock alert at (items)" hint="Warn me when item stock drops to this">
@@ -1538,6 +1595,7 @@ function AccountantApp() {
   const changeContactDialog = (isOpen) => { setContactOpen(isOpen); if (!isOpen) setSelectedContact(null); };
   const openProduct = (returnTo = null) => {
     if (returnTo === "sale") setSaleOpen(false);
+    if (returnTo === "sale-edit") setSaleEditOpen(false);
     if (returnTo === "purchase") setPurchaseOpen(false);
     setProductReturnTo(returnTo);
     setSelectedProduct(null);
@@ -1548,6 +1606,7 @@ function AccountantApp() {
     setProductOpen(isOpen);
     if (!isOpen && productReturnTo) {
       if (productReturnTo === "sale") setSaleOpen(true);
+      if (productReturnTo === "sale-edit") setSaleEditOpen(true);
       if (productReturnTo === "purchase") setPurchaseOpen(true);
       setProductReturnTo(null);
     }
@@ -1616,7 +1675,7 @@ function AccountantApp() {
         const saleItems = item.items || [];
         setProducts((current) => current.map((product) => {
           const line = saleItems.find((li) => (li.productId || li.id) === product.id);
-          return line ? { ...product, stock: Number(product.stock || 0) + itemQuantityForLine(line) } : product;
+          return line ? { ...product, stock: Number(product.stock || 0) + itemQuantityForLine(line, product) } : product;
         }));
         setSales((current) => current.filter((s) => s.id !== item.id));
         setNotice(`${item.id} deleted.`);
@@ -1638,15 +1697,11 @@ function AccountantApp() {
   const postSale = ({ cart, customer, seller, method, total }) => {
     const id = nextReference("SAL", sales);
     const createdAt = new Date();
-    const cost = cart.reduce((sum, item) => sum + unitCost(item) * itemQuantityForLine(item), 0);
-    const items = cart.map((item) => {
-      const quantity = Number(item.quantity) || 0;
-      const unitPrice = Number(item.unitPrice ?? priceForSaleUnit(item, item.saleUnit)) || 0;
-      return { id: item.id, productId: item.id, name: item.name, sku: item.sku, saleUnit: item.saleUnit || "item", unit: saleUnitLabel(item.saleUnit || "item", quantity), quantity, quantityInItems: itemQuantityForLine(item), unitPrice, lineTotal: unitPrice * quantity };
-    });
+    const cost = cart.reduce((sum, item) => sum + unitCost(item) * itemQuantityForLine(item, item), 0);
+    const items = cart.map((item) => serializeSaleLine(item));
     const invoice = { id, seller, customer, items, amount: total, subtotal: total, status: method === "Credit" ? "Due" : "Paid", method, time: nowTime(), date: new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short" }).format(createdAt), createdAt: createdAt.toISOString() };
     setSales((current) => [invoice, ...current]);
-    setProducts((current) => current.map((product) => { const item = cart.find((line) => line.id === product.id); return item ? { ...product, stock: Math.max(0, Number(product.stock || 0) - itemQuantityForLine(item)) } : product; }));
+    setProducts((current) => current.map((product) => { const item = cart.find((line) => line.id === product.id); return item ? { ...product, stock: Math.max(0, Number(product.stock || 0) - itemQuantityForLine(item, product)) } : product; }));
     setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Sales invoice ${id} / revenue ${money(total)} / COGS ${money(cost)}`, debit: total + cost, credit: total + cost, state: "Posted" }, ...current]);
     setSelectedInvoice(invoice);
     setNotice(`${id} posted. Inventory and ledger were updated.`);
@@ -1660,7 +1715,10 @@ function AccountantApp() {
       target_business_id: cloudBusinessId,
       target_customer: customer,
       target_payment_method: method.toLowerCase(),
-      target_items: cart.map((item) => ({ productId: item.id, quantity: Number(item.quantity), saleUnit: item.saleUnit || "item" })),
+      target_items: cart.map((item) => {
+        const pricing = calculateSaleLine(item, item);
+        return { productId: item.id, cartonQuantity: pricing.cartons, pieceQuantity: pricing.pieces, itemQuantity: pricing.items, applyWholesaleRate: Boolean(item.applyWholesaleRate) };
+      }),
     });
     if (error || !data) {
       setNotice(error?.message || "The invoice could not be posted. Please try again.");
@@ -1671,7 +1729,7 @@ function AccountantApp() {
     setTeamInvoices((current) => [data, ...current]);
     setProducts((current) => current.map((product) => {
       const line = cart.find((item) => item.id === product.id);
-      return line ? { ...product, stock: Math.max(0, Number(product.stock || 0) - itemQuantityForLine(line)) } : product;
+      return line ? { ...product, stock: Math.max(0, Number(product.stock || 0) - itemQuantityForLine(line, product)) } : product;
     }));
     setSelectedInvoice(invoice);
     setNotice(`${invoice.id} posted. Your sales report has been updated.`);
@@ -1697,18 +1755,22 @@ function AccountantApp() {
       return { ok: false, message: "The invitation could not be sent. Check your connection and try again." };
     }
   };
-  const postPurchase = ({ product, supplier, purchaseUnit, quantity, quantityInItems, cost, total, status }) => {
+  const postPurchase = ({ supplier, lines, status, total }) => {
     const id = nextReference("PUR", purchases);
-    const receivedItems = Math.max(0, Number(quantityInItems) || Number(quantity) * itemsPerSaleUnit(product, purchaseUnit));
-    setPurchases((current) => [{ id, supplier, product: product.name, unit: saleUnitLabel(purchaseUnit, quantity), quantity: Number(quantity), quantityInItems: receivedItems, amount: total, status, date: "Today" }, ...current]);
-    setProducts((current) => current.map((item) => {
-      if (item.id !== product.id) return item;
-      const currentStock = Math.max(0, Number(item.stock) || 0);
-      const nextStock = currentStock + receivedItems;
-      const averageCost = nextStock ? ((currentStock * unitCost(item)) + Number(total)) / nextStock : Number(cost) / Math.max(receivedItems, 1);
-      return { ...item, supplier, stock: nextStock, cost: Math.round(averageCost * 10000) / 10000 };
+    const receiptLines = lines.map((line) => ({ ...line, ...calculateStockReceiptLine(line, line) }));
+    const receivedItems = receiptLines.reduce((sum, line) => sum + line.quantityInItems, 0);
+    const receiptTotal = Math.round((Number(total) + Number.EPSILON) * 100) / 100;
+    setPurchases((current) => [{ id, supplier, product: receiptLines.map((line) => line.name).join(", "), unit: receiptLines.length === 1 ? receiptLines[0].unit : `${receiptLines.length} products`, quantity: receivedItems, quantityInItems: receivedItems, amount: receiptTotal, status, date: "Today", lines: receiptLines }, ...current]);
+    setProducts((current) => current.map((product) => {
+      const line = receiptLines.find((entry) => entry.id === product.id);
+      if (!line) return product;
+      const currentStock = Math.max(0, Number(product.stock) || 0);
+      const nextStock = currentStock + line.quantityInItems;
+      const averageCost = nextStock ? ((currentStock * unitCost(product)) + line.total) / nextStock : line.total / Math.max(line.quantityInItems, 1);
+      return { ...product, supplier, stock: nextStock, cost: Math.round(averageCost * 10000) / 10000 };
     }));
-    setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Purchase invoice ${id} / ${quantity} ${saleUnitLabel(purchaseUnit, quantity).toLowerCase()} (${receivedItems} items) / inventory ${money(total)}`, debit: total, credit: total, state: "Posted" }, ...current]);
+    const detail = receiptLines.map((line) => `${line.name}: ${line.unit}`).join("; ");
+    setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Stock receipt ${id} / ${detail} / inventory ${money(receiptTotal)}`, debit: receiptTotal, credit: receiptTotal, state: "Posted" }, ...current]);
     setNotice(`${id} posted. Weighted-average cost was updated.`);
   };
   const postExpense = ({ name, amount, method, note }) => { setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: note ? `${name} paid from ${method} / ${note}` : `${name} paid from ${method}`, debit: amount, credit: amount, state: "Posted" }, ...current]); setNotice("Expense posted to the ledger."); };
@@ -1744,7 +1806,10 @@ function AccountantApp() {
         target_invoice_id: rawInvoice.id,
         target_customer: customer,
         target_payment_method: method.toLowerCase(),
-        target_items: cart.map((item) => ({ productId: item.id, quantity: Number(item.quantity), saleUnit: item.saleUnit || "item" })),
+        target_items: cart.map((item) => {
+          const pricing = calculateSaleLine(item, item);
+          return { productId: item.id, cartonQuantity: pricing.cartons, pieceQuantity: pricing.pieces, itemQuantity: pricing.items, applyWholesaleRate: Boolean(item.applyWholesaleRate) };
+        }),
       });
       if (error) {
         setNotice(error?.message || "The invoice could not be updated. Please try again.");
@@ -1759,8 +1824,8 @@ function AccountantApp() {
       setProducts((current) => current.map((product) => {
         const oldLine = oldItems.find((item) => (item.productId || item.id) === product.id);
         const newLine = newItems.find((item) => item.id === product.id);
-        const oldQty = oldLine ? itemQuantityForLine(oldLine) : 0;
-        const newQty = newLine ? itemQuantityForLine(newLine) : 0;
+        const oldQty = oldLine ? itemQuantityForLine(oldLine, product) : 0;
+        const newQty = newLine ? itemQuantityForLine(newLine, product) : 0;
         const diff = newQty - oldQty;
         if (diff === 0) return product;
         return { ...product, stock: Math.max(0, Number(product.stock || 0) - diff) };
@@ -1778,12 +1843,7 @@ function AccountantApp() {
       seller,
       method,
       status: method === "Credit" ? "Due" : "Paid",
-      items: newItems.map((item) => ({
-        id: item.id, productId: item.id, name: item.name, sku: item.sku,
-        saleUnit: item.saleUnit || "item", unit: saleUnitLabel(item.saleUnit || "item", Number(item.quantity)),
-        quantity: Number(item.quantity), quantityInItems: itemQuantityForLine(item),
-        unitPrice: Number(item.unitPrice), lineTotal: Number(item.unitPrice) * Number(item.quantity),
-      })),
+      items: newItems.map((item) => serializeSaleLine(item)),
       amount: total,
       subtotal: total,
     };
@@ -1792,8 +1852,8 @@ function AccountantApp() {
     setProducts((current) => current.map((product) => {
       const oldLine = oldItems.find((item) => (item.productId || item.id) === product.id);
       const newLine = newItems.find((item) => item.id === product.id);
-      const oldQty = oldLine ? itemQuantityForLine(oldLine) : 0;
-      const newQty = newLine ? itemQuantityForLine(newLine) : 0;
+      const oldQty = oldLine ? itemQuantityForLine(oldLine, product) : 0;
+      const newQty = newLine ? itemQuantityForLine(newLine, product) : 0;
       const diff = newQty - oldQty;
       if (diff === 0) return product;
       return { ...product, stock: Math.max(0, Number(product.stock || 0) - diff) };
@@ -1809,23 +1869,24 @@ function AccountantApp() {
   const manager = isManagerRole(memberRole);
   const salesperson = memberRole === "salesperson";
   const visibleNav = manager ? nav : nav.filter((item) => item.id === "sales");
+  const passcodeNav = { id: "settings", label: "Passcode", icon: Settings24Regular };
   const mobileItems = salesperson
-    ? visibleNav
+    ? [...visibleNav, passcodeNav]
     : [nav.find((item) => item.id === "overview"), nav.find((item) => item.id === "sales"), nav.find((item) => item.id === "sales-team"), nav.find((item) => item.id === "inventory")].filter(Boolean);
 
   if (supabase && !hydrated) return <main className="auth-loading"><span></span><span></span><span></span></main>;
 
   const content = {
-    overview: <Dashboard sales={sales} products={products} onSell={() => setSaleOpen(true)} onAddProduct={() => openProduct()} onAddExpense={() => setExpenseOpen(true)} setView={setView} />,
+    overview: <Dashboard sales={sales} products={products} onSell={() => setSaleOpen(true)} onAddStock={() => setPurchaseOpen(true)} onAddProduct={() => openProduct()} onAddExpense={() => setExpenseOpen(true)} setView={setView} />,
     sales: <SalesView sales={sales} personal={salesperson} onSell={() => setSaleOpen(true)} onOpenInvoice={setSelectedInvoice} onEditSale={handleEditSale} onDeleteSale={handleDeleteSale} />,
     purchases: <PurchasesView purchases={purchases} onPurchase={() => setPurchaseOpen(true)} />,
-    inventory: <InventoryView products={products} onAddProduct={() => openProduct()} onEditProduct={editProduct} onDeleteProduct={(product) => setDeleteTarget({ kind: "product", item: product })} />,
+    inventory: <InventoryView products={products} onAddStock={() => setPurchaseOpen(true)} onAddProduct={() => openProduct()} onEditProduct={editProduct} onDeleteProduct={(product) => setDeleteTarget({ kind: "product", item: product })} />,
     contacts: <ContactsView contacts={contacts} onAddCustomer={() => openContact("Customer")} onAddSupplier={() => openContact("Supplier")} onEditContact={editContact} onDeleteContact={(contact) => setDeleteTarget({ kind: "contact", item: contact })} />,
     suppliers: <SuppliersView contacts={contacts} onAddSupplier={() => openContact("Supplier")} onEditContact={editContact} onDeleteContact={(contact) => setDeleteTarget({ kind: "contact", item: contact })} />,
     accounting: <AccountingView journals={journals} onJournal={() => setJournalOpen(true)} onExpense={() => setExpenseOpen(true)} />,
     reports: <ReportsView />,
     "sales-team": <SalesTeamView members={teamMembers} invoices={teamInvoices} cloudReady={cloudReady} loading={teamLoading} onInvite={inviteSalesperson} onRemove={(member) => setDeleteTarget({ kind: "salesperson", item: member })} onRefresh={refreshSalesTeam} onOpenInvoice={setSelectedInvoice} onEditSale={handleEditSale} onDeleteSale={handleDeleteSale} />,
-    settings: <SettingsView cloudReady={cloudReady} />,
+    settings: <SettingsView cloudReady={cloudReady} canManage={manager} />,
   }[view];
 
   return <main className="app-shell">
@@ -1836,24 +1897,24 @@ function AccountantApp() {
         const Icon = item.icon;
         return <button className={view === item.id ? "nav-item active" : "nav-item"} onClick={() => setView(item.id)} key={item.id}><Icon /><span>{item.label}</span>{item.id === "inventory" && lowStockCount ? <Badge appearance="filled" color="warning">{lowStockCount}</Badge> : null}</button>;
       })}</nav>
-      <div className="sidebar-bottom">{manager ? <button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => setView("settings")}><Settings24Regular /><span>Settings</span></button> : null}<div className="owner"><span>{sellerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{sellerName}</strong><Text>{salesperson ? "Salesperson" : "Owner"}</Text></div></div></div>
+      <div className="sidebar-bottom"><button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => setView("settings")}><Settings24Regular /><span>{manager ? "Settings" : "Passcode"}</span></button><div className="owner"><span>{sellerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{sellerName}</strong><Text>{salesperson ? "Salesperson" : "Owner"}</Text></div></div></div>
     </aside>
-    <section className="mobile-bar"><div className="brand-mark"><Building24Regular /></div><Text>{business}</Text><Button appearance="subtle" icon={<Search20Regular />} aria-label="Search records" /></section>
+    <section className="mobile-bar"><div className="brand-mark"><Building24Regular /></div><Text>{business}</Text><Button appearance="subtle" icon={<Settings24Regular />} aria-label="Open app settings" onClick={() => setView("settings")} /></section>
     <section className="workspace">
       <header className="topbar"><div className="crumb"><Text>{salesperson ? "My sales workspace" : "Business ledger"}</Text><span>/</span><strong>{nav.find((item) => item.id === view)?.label || "Settings"}</strong></div><div className="top-actions"><div className={cloudReady ? "sync-state synced" : "sync-state"}><span></span>{cloudReady ? "Cloud sync active" : "Saved locally"}</div>{manager ? <Button appearance="subtle" icon={<Print20Regular />}>Print</Button> : null}<Button appearance="subtle" icon={<Search20Regular />} aria-label="Search records" /></div></header>
       <div className="page-content">{content}</div>
     </section>
     <nav className={salesperson ? "mobile-nav salesperson-mobile-nav" : "mobile-nav"}>{mobileItems.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => setView(item.id)}><Icon /><span>{item.label}</span></button>; })}<button className="mobile-sell" onClick={() => setSaleOpen(true)}><Add24Regular /><span>Sell</span></button></nav>
     {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
-    <SaleDialog open={saleOpen} onOpenChange={setSaleOpen} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={manager ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
-    <SaleEditDialog open={saleEditOpen} onOpenChange={setSaleEditOpen} products={products} customers={customers} sale={editingSale?.sale} onCreateCustomer={addContact} onUpdate={handleUpdateSale} />
+    <EnhancedSaleDialog open={saleOpen} onOpenChange={setSaleOpen} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={manager ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
+    <EnhancedSaleEditDialog open={saleEditOpen} onOpenChange={setSaleEditOpen} products={products} customers={customers} sale={editingSale?.sale} defaultSeller={sellerName} onCreateCustomer={addContact} onAddProduct={manager ? () => openProduct("sale-edit") : undefined} onComplete={handleUpdateSale} />
     <InvoiceDialog invoice={selectedInvoice} business={business} busy={invoiceBusy} onOpenChange={() => setSelectedInvoice(null)} onPrint={handleInvoicePrint} onDownload={handleInvoiceDownload} onEdit={selectedInvoice ? () => handleEditSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((inv) => inv.id === selectedInvoice.databaseId) : null) : undefined} onDelete={selectedInvoice ? () => handleDeleteSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((inv) => inv.id === selectedInvoice.databaseId) : null) : undefined} />
     {manager ? <><ProductDialog open={productOpen} product={selectedProduct} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
     <ConfirmDeleteDialog target={deleteTarget} onOpenChange={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
     <ExpenseDialog open={expenseOpen} onOpenChange={setExpenseOpen} onAdd={postExpense} />
-    <PurchaseDialog open={purchaseOpen} onOpenChange={setPurchaseOpen} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
     <ContactDialog open={contactOpen} defaultType={contactType} contact={selectedContact} onOpenChange={changeContactDialog} onSave={saveContact} />
-    <JournalDialog open={journalOpen} onOpenChange={setJournalOpen} onAdd={postJournal} /></> : null}
+    <JournalDialog open={journalOpen} onOpenChange={setJournalOpen} onAdd={postJournal} />
+    <AddStockDialog open={purchaseOpen} onOpenChange={setPurchaseOpen} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} /></> : null}
   </main>;
 }
 

@@ -1,0 +1,232 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Dropdown,
+  Field,
+  Input,
+  Option,
+  Text,
+} from "@fluentui/react-components";
+import { Add24Regular, Box24Regular, Building24Regular, Dismiss24Regular, Search20Regular } from "@fluentui/react-icons";
+import {
+  calculateSaleLine,
+  createSaleLine,
+  itemQuantityForLine,
+  itemsPerSaleUnit,
+  lineQuantities,
+  productPackFormula,
+} from "@/app/lib/sale-pricing";
+
+const currency = new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR", maximumFractionDigits: 0 });
+const paymentOptions = [["Cash", "Cash"], ["Card", "Card"], ["Bank", "Bank transfer"], ["Credit", "Pay later"]];
+const quantityFields = {
+  cartonQuantity: ["cartons", "carton"],
+  pieceQuantity: ["pieces", "piece"],
+  itemQuantity: ["items", "item"],
+};
+
+function money(value) {
+  return currency.format(Number(value) || 0);
+}
+
+function paymentLabel(method) {
+  return (paymentOptions.find(([value]) => value === method) || [method, method])[1];
+}
+
+function cleanSupplier(value) {
+  return value && value !== "Not assigned" ? value : "Unassigned";
+}
+
+function StockEmptyState({ onAddProduct }) {
+  return <div className="transaction-empty-state"><Box24Regular /><strong>No products available</strong><Text>Add a product before creating an invoice.</Text>{onAddProduct ? <Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button> : null}</div>;
+}
+
+function ProductSelectionPanel({ products, onAdd, onAddProduct }) {
+  const [query, setQuery] = useState("");
+  const [selectedSupplier, setSelectedSupplier] = useState("");
+  const normalizedQuery = query.trim().toLowerCase();
+  const suppliers = useMemo(() => Array.from(new Set(products.map((product) => cleanSupplier(product.supplier)))).sort((a, b) => a.localeCompare(b)), [products]);
+  const supplierResults = useMemo(() => suppliers.filter((supplier) => !normalizedQuery || supplier.toLowerCase().includes(normalizedQuery)), [normalizedQuery, suppliers]);
+  const productResults = useMemo(() => products.filter((product) => {
+    const supplier = cleanSupplier(product.supplier).toLowerCase();
+    const matchesSupplier = !selectedSupplier || cleanSupplier(product.supplier) === selectedSupplier;
+    const matchesSearch = !normalizedQuery || product.name.toLowerCase().includes(normalizedQuery) || supplier.includes(normalizedQuery);
+    return matchesSupplier && matchesSearch;
+  }), [normalizedQuery, products, selectedSupplier]);
+
+  return <div className="pos-products sale-product-picker">
+    <div className="dialog-intro dialog-intro-action">
+      <div><Text>Find a product</Text><span>Search by product or supplier, then tap a result to add it.</span></div>
+      {onAddProduct ? <Button appearance="subtle" icon={<Add24Regular />} onClick={onAddProduct}>New product</Button> : null}
+    </div>
+    <div className="sale-search-field"><Search20Regular /><Input aria-label="Search products or suppliers" placeholder="Search product or supplier" value={query} onChange={(_, data) => setQuery(data.value)} /></div>
+    <div className="supplier-filter" aria-label="Filter products by supplier">
+      <button type="button" className={!selectedSupplier ? "supplier-filter-card active" : "supplier-filter-card"} aria-pressed={!selectedSupplier} onClick={() => setSelectedSupplier("")}><Building24Regular /><span>All suppliers</span></button>
+      {suppliers.map((supplier) => <button type="button" key={supplier} className={selectedSupplier === supplier ? "supplier-filter-card active" : "supplier-filter-card"} aria-pressed={selectedSupplier === supplier} onClick={() => setSelectedSupplier(supplier)}><Building24Regular /><span>{supplier}</span></button>)}
+    </div>
+    {normalizedQuery && supplierResults.length ? <div className="search-result-group" aria-label="Supplier results"><Text className="search-result-heading">Supplier results</Text><div className="search-result-list">{supplierResults.map((supplier) => <button type="button" className="supplier-search-result" key={supplier} onClick={() => setSelectedSupplier(supplier)}><Building24Regular /><span><b>Supplier</b>{supplier}</span></button>)}</div></div> : null}
+    <div className="search-result-group"><Text className="search-result-heading">{normalizedQuery ? "Product results" : selectedSupplier ? `${selectedSupplier} products` : "Products"}</Text><div className="pos-product-list sale-product-list">{productResults.length ? productResults.map((product) => <button type="button" className="pos-product" onClick={() => onAdd(product)} key={product.id} disabled={!product.stock}><span>{product.name.slice(0, 1)}</span><div><strong>{product.name}</strong><small><b>Product</b> · {cleanSupplier(product.supplier)}</small><small>{product.stock ? `${product.stock} individual items available` : "Out of stock"}</small></div><b>{money(product.piecePrice ?? product.itemPrice)}<small>per piece</small></b></button>) : products.length ? <div className="transaction-empty-state compact"><Search20Regular /><strong>No matching products</strong><Text>Try another product or supplier name.</Text></div> : <StockEmptyState onAddProduct={onAddProduct} />}</div></div>
+  </div>;
+}
+
+function CustomerPicker({ contacts, value, onChange, onCreate, disabled }) {
+  const [creating, setCreating] = useState(false);
+  const [newCustomer, setNewCustomer] = useState("");
+  const create = () => {
+    const name = newCustomer.trim();
+    if (!name || typeof onCreate !== "function") return;
+    onCreate({ id: `c-${Date.now()}`, name, phone: "No phone added", type: "Customer", balance: 0 });
+    onChange(name);
+    setNewCustomer("");
+    setCreating(false);
+  };
+  if (disabled) return <Field label="Customer"><Input value={value} onChange={(_, data) => onChange(data.value)} placeholder="Walk-in customer" /></Field>;
+  return <div className="party-picker">
+    <div className="field-with-action"><Field label="Customer"><Dropdown placeholder="Select customer" value={value} selectedOptions={value ? [value] : []} onOptionSelect={(_, data) => onChange(data.optionValue)}><Option value="Walk-in customer">Walk-in customer</Option>{contacts.map((contact) => <Option key={contact.id || contact.name} value={contact.name}>{contact.name}</Option>)}</Dropdown></Field>{typeof onCreate === "function" ? <Button appearance="secondary" icon={<Add24Regular />} onClick={() => setCreating((current) => !current)}>{creating ? "Close" : "New customer"}</Button> : null}</div>
+    {creating ? <div className="quick-add-row"><Input autoFocus value={newCustomer} onChange={(_, data) => setNewCustomer(data.value)} placeholder="Customer name" onKeyDown={(event) => { if (event.key === "Enter") create(); }} /><Button appearance="primary" disabled={!newCustomer.trim()} onClick={create}>Add and select</Button></div> : null}
+  </div>;
+}
+
+function QuantityInput({ label, value, onChange, productName }) {
+  return <Field className="sale-quantity-field" label={label}><Input aria-label={`${label} for ${productName}`} type="number" inputMode="numeric" min="0" step="1" value={String(value)} onChange={(_, data) => onChange(data.value)} /></Field>;
+}
+
+function SaleLine({ line, product, onQuantityChange, onWholesaleChange, onRemove }) {
+  const pricing = calculateSaleLine(product, line);
+  return <div className="cart-line sale-cart-line">
+    <div className="cart-line-identity"><strong>{product.name}</strong><Text>{productPackFormula(product)} packaging · {pricing.unit}</Text></div>
+    <Button className="cart-line-remove" appearance="subtle" icon={<Dismiss24Regular />} aria-label={`Remove ${product.name} from the invoice`} onClick={onRemove} />
+    <div className="sale-quantity-grid">
+      <QuantityInput label="Cartons" value={pricing.cartons} productName={product.name} onChange={(value) => onQuantityChange("cartonQuantity", value)} />
+      <QuantityInput label="Pieces" value={pricing.pieces} productName={product.name} onChange={(value) => onQuantityChange("pieceQuantity", value)} />
+    </div>
+    <details className="line-more-options"><summary>More options</summary><label><input type="checkbox" checked={Boolean(line.applyWholesaleRate)} onChange={(event) => onWholesaleChange(event.target.checked)} /><span>Apply wholesale rate</span></label><Text>{pricing.usesWholesaleRate ? `${money(pricing.wholesalePiecePrice)} wholesale per piece is active.` : `Loose pieces use the retail rate until you apply wholesale.`}</Text></details>
+    <div className="sale-line-total"><Text>{pricing.usesWholesaleRate ? "Wholesale rate" : "Retail rate"}</Text><strong>{money(pricing.lineTotal)}</strong></div>
+  </div>;
+}
+
+function numberValue(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
+}
+
+function maxQuantityForField(product, quantities, field, stockLimit) {
+  const [, unit] = quantityFields[field];
+  const sizes = {
+    cartonQuantity: itemsPerSaleUnit(product, "carton"),
+    pieceQuantity: itemsPerSaleUnit(product, "piece"),
+    itemQuantity: 1,
+  };
+  const otherItems = (quantities.cartons * sizes.cartonQuantity)
+    + (quantities.pieces * sizes.pieceQuantity)
+    + quantities.items
+    - ((field === "cartonQuantity" ? quantities.cartons : field === "pieceQuantity" ? quantities.pieces : quantities.items) * sizes[field]);
+  return Math.max(0, Math.floor((stockLimit - otherItems) / sizes[field]));
+}
+
+function makeQuantityChange(product, line, field, rawValue, stockLimit) {
+  const quantities = lineQuantities(line);
+  const next = {
+    ...line,
+    cartonQuantity: quantities.cartons,
+    pieceQuantity: quantities.pieces,
+    itemQuantity: quantities.items,
+    [field]: numberValue(rawValue),
+  };
+  const nextQuantities = lineQuantities(next);
+  const max = maxQuantityForField(product, nextQuantities, field, stockLimit);
+  next[field] = Math.min(numberValue(rawValue), max);
+  return createSaleLine(product, next);
+}
+
+function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSeller, onCreateCustomer, onAddProduct, onComplete, lockSeller = false, sale = null, title, submitLabel }) {
+  const [cart, setCart] = useState([]);
+  const [customer, setCustomer] = useState("Walk-in customer");
+  const [seller, setSeller] = useState(defaultSeller || "Store staff");
+  const [method, setMethod] = useState("Cash");
+  const [submitting, setSubmitting] = useState(false);
+  const wasOpen = useRef(false);
+
+  useEffect(() => {
+    if (open && !wasOpen.current) {
+      if (sale) {
+        setCart((sale.items || []).map((line) => {
+          const product = products.find((item) => item.id === (line.productId || line.id)) || line;
+          return createSaleLine(product, { ...line, id: line.productId || line.id });
+        }));
+        setCustomer(sale.customer || "Walk-in customer");
+        setSeller(sale.seller || defaultSeller || "Store staff");
+        setMethod((paymentOptions.find(([value]) => value === sale.method) || ["Cash"])[0]);
+      } else {
+        setCart([]);
+        setCustomer("Walk-in customer");
+        setSeller(defaultSeller || "Store staff");
+        setMethod("Cash");
+      }
+    }
+    wasOpen.current = open;
+  }, [defaultSeller, open, products, sale]);
+
+  const originalQuantity = (product) => {
+    if (!sale) return 0;
+    const original = (sale.items || []).find((item) => (item.productId || item.id) === product.id);
+    return original ? itemQuantityForLine(original, product) : 0;
+  };
+  const stockLimit = (product) => Math.floor(Math.max(0, Number(product.stock) || 0) + originalQuantity(product));
+  const total = cart.reduce((sum, line) => sum + calculateSaleLine(line, line).lineTotal, 0);
+  const cartIsValid = cart.length > 0 && cart.every((line) => {
+    const product = products.find((item) => item.id === line.id) || line;
+    const quantity = itemQuantityForLine(line, product);
+    return quantity > 0 && quantity <= stockLimit(product);
+  });
+
+  const updateLine = (id, update) => setCart((current) => current.map((line) => {
+    if (line.id !== id) return line;
+    const product = products.find((item) => item.id === id) || line;
+    const next = Object.prototype.hasOwnProperty.call(update, "quantityField")
+      ? makeQuantityChange(product, line, update.quantityField, update.value, stockLimit(product))
+      : createSaleLine(product, { ...line, ...update });
+    return next;
+  }).filter((line) => {
+    const product = products.find((item) => item.id === line.id) || line;
+    return itemQuantityForLine(line, product) > 0;
+  }));
+
+  const addProduct = (product) => setCart((current) => {
+    const existing = current.find((line) => line.id === product.id);
+    if (!existing) {
+      return [...current, makeQuantityChange(product, { ...product, cartonQuantity: 0, pieceQuantity: 0, itemQuantity: 0 }, "pieceQuantity", 1, stockLimit(product))];
+    }
+    return current.map((line) => line.id !== product.id ? line : makeQuantityChange(product, line, "pieceQuantity", lineQuantities(line).pieces + 1, stockLimit(product)));
+  });
+
+  const complete = async () => {
+    if (!cartIsValid || !seller.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      const result = await onComplete({ cart, customer, seller: seller.trim(), method, total: Math.round((total + Number.EPSILON) * 100) / 100 });
+      if (result === false) return;
+      onOpenChange(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className="transaction-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close sale" onClick={() => onOpenChange(false)} />}>{title}</DialogTitle><DialogContent><div className="pos-layout sale-pos-layout"><ProductSelectionPanel products={products} onAdd={addProduct} onAddProduct={onAddProduct} /><div className="cart-panel"><div className="dialog-intro"><Text>Invoice summary</Text><span>{cart.length ? `${cart.length} product${cart.length === 1 ? "" : "s"} selected` : "No products selected"}</span></div><div className="cart-lines">{cart.length ? cart.map((line) => { const product = products.find((item) => item.id === line.id) || line; return <SaleLine key={line.id} line={line} product={product} onQuantityChange={(field, value) => updateLine(line.id, { quantityField: field, value })} onWholesaleChange={(applyWholesaleRate) => updateLine(line.id, { applyWholesaleRate })} onRemove={() => setCart((current) => current.filter((item) => item.id !== line.id))} />; }) : <div className="transaction-empty-state compact"><Box24Regular /><strong>Invoice is empty</strong><Text>Choose a product from the list to begin.</Text></div>}</div><div className="invoice-fields"><CustomerPicker contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} disabled={lockSeller} /><Field label="Sold by" required><Input value={seller} disabled={lockSeller} onChange={(_, data) => setSeller(data.value)} /></Field><Field label="Payment"><Dropdown value={paymentLabel(method)} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}>{paymentOptions.map(([value, label]) => <Option key={value} value={value}>{label}</Option>)}</Dropdown></Field></div><div className="cart-total"><span>Invoice total</span><strong>{money(total)}</strong></div></div></div></DialogContent><DialogActions><Button appearance="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!cartIsValid || !seller.trim() || submitting} onClick={complete}>{submitting ? "Saving invoice" : submitLabel}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+}
+
+export function EnhancedSaleDialog(props) {
+  return <SalesInvoiceDialog {...props} title="Create sales invoice" submitLabel="Post invoice" />;
+}
+
+export function EnhancedSaleEditDialog(props) {
+  return <SalesInvoiceDialog {...props} title="Edit sales invoice" submitLabel="Save changes" />;
+}

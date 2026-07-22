@@ -1,3 +1,5 @@
+import { lineQuantityLabel, productPackFormula } from "./sale-pricing";
+
 const pdfMoney = new Intl.NumberFormat("en-PK", {
   maximumFractionDigits: 2,
   minimumFractionDigits: 0,
@@ -73,22 +75,27 @@ export async function downloadInvoicePdf(invoice, businessName) {
   document.rect(margin, y - 5, pageWidth - (margin * 2), 8, "F");
   document.setTextColor(8, 75, 67);
   document.setFont("helvetica", "bold");
-  document.text("Product", margin + 2, y);
-  document.text("Qty", 118, y, { align: "right" });
-  document.text("Unit price", 154, y, { align: "right" });
+  document.text("#", margin + 2, y);
+  document.text("Product", margin + 12, y);
+  document.text("Qty & unit", 154, y, { align: "right" });
   document.text("Total", pageWidth - margin - 2, y, { align: "right" });
   y += 8;
 
   document.setFont("helvetica", "normal");
   document.setTextColor(21, 32, 30);
-  lines.forEach((line) => {
-    addPageIfNeeded(12);
-    const productName = document.splitTextToSize(line.name || "Product", 82);
-    document.text(productName, margin + 2, y);
-    document.text(`${line.quantity || 0} ${line.unit || ""}`.trim(), 118, y, { align: "right" });
-    document.text(amount(line.unitPrice), 154, y, { align: "right" });
+  lines.forEach((line, index) => {
+    addPageIfNeeded(16);
+    const productName = document.splitTextToSize(line.name || "Product", 90);
+    document.text(String(index + 1), margin + 2, y);
+    document.text(productName, margin + 12, y);
+    document.setFontSize(8);
+    document.setTextColor(95, 110, 106);
+    document.text(productPackFormula(line), margin + 12, y + Math.max(4, productName.length * 4.5));
+    document.setFontSize(9);
+    document.setTextColor(21, 32, 30);
+    document.text(lineQuantityLabel(line), 154, y, { align: "right" });
     document.text(amount(line.lineTotal), pageWidth - margin - 2, y, { align: "right" });
-    y += Math.max(8, productName.length * 4.5);
+    y += Math.max(12, productName.length * 4.5 + 5);
     document.setDrawColor(231, 238, 235);
     document.line(margin, y - 3, pageWidth - margin, y - 3);
   });
@@ -114,22 +121,22 @@ export function printInvoice(invoice, businessName) {
   const printWindow = window.open("", "_blank");
   if (!printWindow) throw new Error("Your browser blocked the print window. Allow pop-ups and try again.");
   printWindow.opener = null;
-  const rows = invoiceLines(invoice).map((line) => `
+  const rows = invoiceLines(invoice).map((line, index) => `
     <tr>
-      <td>${safe(line.name || "Product")}</td>
-      <td>${safe(`${line.quantity || 0} ${line.unit || ""}`.trim())}</td>
-      <td>${safe(amount(line.unitPrice))}</td>
+      <td>${safe(index + 1)}</td>
+      <td><strong>${safe(line.name || "Product")}</strong><small>${safe(productPackFormula(line))}</small></td>
+      <td>${safe(lineQuantityLabel(line))}</td>
       <td>${safe(amount(line.lineTotal))}</td>
     </tr>`).join("");
 
   printWindow.document.write(`<!doctype html>
     <html><head><meta charset="utf-8"><title>${safe(invoice.id)} | Sales invoice</title>
     <style>
-      *{box-sizing:border-box}body{margin:0;padding:28px;color:#15201e;font:14px Arial,sans-serif}.invoice{max-width:780px;margin:auto}.head{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:2px solid #0d6b5d;padding-bottom:18px}.brand{font-size:24px;font-weight:700;color:#084b43}.title{text-align:right}.title h1{margin:0;font-size:22px}.title p{margin:6px 0 0;color:#5f6e6a}.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px 28px;margin:22px 0}.meta div{display:grid;gap:3px}.meta span{color:#5f6e6a;font-size:11px;text-transform:uppercase;letter-spacing:.06em}.meta strong{text-align:left}table{width:100%;border-collapse:collapse}th{padding:10px;text-align:left;color:#084b43;background:#e8f3ef}td{padding:12px 10px;border-bottom:1px solid #dce5e1}th:nth-child(n+2),td:nth-child(n+2){text-align:right}.total{display:flex;justify-content:flex-end;align-items:baseline;gap:24px;margin-top:22px}.total strong{font-size:24px;color:#084b43}.footer{margin-top:40px;color:#5f6e6a;font-size:11px}@media print{body{padding:0}.invoice{max-width:none}}@page{size:auto;margin:14mm}
+      *{box-sizing:border-box}body{margin:0;padding:28px;color:#15201e;font:14px Arial,sans-serif}.invoice{max-width:780px;margin:auto}.head{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:2px solid #0d6b5d;padding-bottom:18px}.brand{font-size:24px;font-weight:700;color:#084b43}.title{text-align:right}.title h1{margin:0;font-size:22px}.title p{margin:6px 0 0;color:#5f6e6a}.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px 28px;margin:22px 0}.meta div{display:grid;gap:3px}.meta span{color:#5f6e6a;font-size:11px;text-transform:uppercase;letter-spacing:.06em}.meta strong{text-align:left}table{width:100%;border-collapse:collapse}th{padding:10px;text-align:left;color:#084b43;background:#e8f3ef}td{padding:12px 10px;border-bottom:1px solid #dce5e1;vertical-align:top}td small{display:block;margin-top:3px;color:#5f6e6a;font-size:11px}th:nth-child(3),th:nth-child(4),td:nth-child(3),td:nth-child(4){text-align:right}.total{display:flex;justify-content:flex-end;align-items:baseline;gap:24px;margin-top:22px}.total strong{font-size:24px;color:#084b43}.footer{margin-top:40px;color:#5f6e6a;font-size:11px}@media print{body{padding:0}.invoice{max-width:none}}@page{size:auto;margin:14mm}
     </style></head><body><main class="invoice">
       <header class="head"><div class="brand">${safe(businessName || "Store")}</div><div class="title"><h1>SALES INVOICE</h1><p>${safe(invoice.id)}</p></div></header>
       <section class="meta"><div><span>Customer</span><strong>${safe(invoice.customer || "Walk-in customer")}</strong></div><div><span>Sold by</span><strong>${safe(invoice.seller || "Store staff")}</strong></div><div><span>Date</span><strong>${safe(invoice.date || invoice.createdAt || "Recorded sale")}</strong></div><div><span>Payment</span><strong>${safe(invoice.method || "Not recorded")} / ${safe(invoice.status || "Paid")}</strong></div></section>
-      <table><thead><tr><th>Product</th><th>Quantity</th><th>Unit price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>
+      <table><thead><tr><th>#</th><th>Product</th><th>Quantity &amp; unit</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="total"><span>Invoice total</span><strong>${safe(amount(invoice.amount))}</strong></div>
       <p class="footer">Generated from the store accounting record.</p>
     </main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),150));</script></body></html>`);

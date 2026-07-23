@@ -102,7 +102,7 @@ function QuantityInput({ label, value, onChange, productName }) {
 function SaleLine({ line, product, onQuantityChange, onWholesaleChange, onRemove }) {
   const pricing = calculateSaleLine(product, line);
   return <div className="cart-line sale-cart-line">
-    <div className="cart-line-identity"><strong>{product.name}</strong><Text>{productPackFormula(product)} packaging · {pricing.unit}</Text></div>
+    <div className="cart-line-identity"><strong>{product.name}</strong><Text>{productPackFormula(product)} · {pricing.unit}</Text></div>
     <Button className="cart-line-remove" appearance="subtle" icon={<Dismiss24Regular />} aria-label={`Remove ${product.name} from the invoice`} onClick={onRemove} />
     <div className="sale-quantity-grid">
       <QuantityInput label="Cartons" value={pricing.cartons} productName={product.name} onChange={(value) => onQuantityChange("cartonQuantity", value)} />
@@ -195,9 +195,6 @@ function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSe
       ? makeQuantityChange(product, line, update.quantityField, update.value, stockLimit(product))
       : createSaleLine(product, { ...line, ...update });
     return next;
-  }).filter((line) => {
-    const product = products.find((item) => item.id === line.id) || line;
-    return itemQuantityForLine(line, product) > 0;
   }));
 
   const addProduct = (product) => setCart((current) => {

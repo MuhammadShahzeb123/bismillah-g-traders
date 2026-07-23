@@ -89,7 +89,9 @@ export function itemQuantityForLine(line, product = line) {
 
 export function productPackFormula(product) {
   const { piecesPerCarton, itemsPerPiece } = productPackaging(product);
-  return `(${itemsPerPiece} × ${piecesPerCarton})`;
+  const itemLabel = itemsPerPiece === 1 ? "item" : "items";
+  const pieceLabel = piecesPerCarton === 1 ? "piece" : "pieces";
+  return `${itemsPerPiece} ${itemLabel} x ${piecesPerCarton} ${pieceLabel}`;
 }
 
 export function primarySaleUnit(line) {

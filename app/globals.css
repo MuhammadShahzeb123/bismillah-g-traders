@@ -343,7 +343,7 @@ button { cursor: pointer; }
 .dialog-intro span { color: var(--muted); font-size: 12px; }
 .pos-products { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: start; gap: 12px; min-height: 0; padding-right: 20px; border-right: 1px solid var(--line); }
 .pos-product-list { display: grid; align-content: start; gap: 7px; min-height: 0; max-height: 360px; overflow: auto; padding-right: 4px; }
-.pos-product { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: var(--tap); padding: 9px; color: var(--ink); border: 1px solid #e0e8e4; border-radius: 10px; background: var(--raised); text-align: left; transition: transform .18s, border-color .18s; }
+.pos-product { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 70px; padding: 10px; color: var(--ink); border: 1px solid #e0e8e4; border-radius: 10px; background: var(--raised); text-align: left; transition: transform .18s, border-color .18s; }
 .pos-product:hover:not(:disabled) { border-color: #8fb8ad; }
 .pos-product:active:not(:disabled) { transform: scale(.99); }
 .pos-product:disabled { opacity: .45; cursor: not-allowed; }
@@ -351,8 +351,8 @@ button { cursor: pointer; }
 .pos-product strong, .pos-product small { display: block; }
 .pos-product strong { font-size: 12px; overflow-wrap: anywhere; }
 .pos-product small { margin-top: 2px; color: var(--muted); font-size: 10.5px; }
-.pos-product b { font-size: 12px; text-align: right; white-space: nowrap; }
-.pos-product b small { margin-top: 1px; font-size: 9.5px; }
+.pos-product b { align-self: center; font-size: 12px; line-height: 1.25; text-align: right; white-space: nowrap; }
+.pos-product b small { margin-top: 2px; line-height: 1.2; font-size: 9.5px; }
 .pos-product small b { display: inline; color: var(--teal-deep); font-size: inherit; }
 
 .sale-product-picker { grid-template-rows: auto auto auto auto minmax(0, 1fr); }
@@ -556,7 +556,7 @@ button { cursor: pointer; }
   .cell-amount { grid-column: 2; grid-row: 3; justify-self: end; font-size: 16px !important; }
   .cell-action { grid-column: 1 / -1; grid-row: 4; justify-self: stretch; min-height: 40px; margin-top: 10px; border: 1px solid var(--line); }
 
-  .cell-sale-actions { grid-column: 1 / -1; grid-row: 4; justify-self: stretch; display: flex; gap: 8px; margin-top: 10px; }
+  .cell-sale-actions { grid-column: 1 / -1; grid-row: 5; justify-self: stretch; display: flex; gap: 8px; margin-top: 6px; }
   .cell-sale-actions .fui-Button { flex: 1; min-height: 40px; justify-content: center; border: 1px solid var(--line); }
 
   .product-row {
@@ -674,8 +674,8 @@ button { cursor: pointer; }
   .fui-DialogSurface .fui-DialogTitle { padding: 18px 8px 12px 18px; font-size: 19px; }
   .fui-DialogSurface .fui-DialogTitle__action { padding: 12px 12px 0 0; }
   .fui-DialogSurface .fui-DialogTitle__action .fui-Button { min-width: var(--tap); min-height: var(--tap); }
-  .fui-DialogSurface .fui-DialogContent { padding: 2px 18px 10px; }
-  .fui-DialogSurface .fui-DialogActions { flex-direction: column-reverse; gap: 8px; padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); }
+  .fui-DialogSurface .fui-DialogContent { padding: 2px 18px 10px; -webkit-overflow-scrolling: touch; }
+  .fui-DialogSurface .fui-DialogActions { flex-direction: column; gap: 8px; padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); flex-shrink: 0; }
   .fui-DialogSurface .fui-DialogActions .fui-Button { width: 100%; min-height: 46px; }
 
   /* 16px keeps iOS Safari from zooming in when a field takes focus. */
@@ -724,7 +724,7 @@ button { cursor: pointer; }
   .invoice-line > strong:last-child { grid-column: 3; grid-row: 2; text-align: right; }
   .invoice-total { padding: 18px; }
 
-  .mobile-nav { position: fixed; z-index: 4; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; gap: 4px; padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: rgba(251, 252, 251, .98); backdrop-filter: blur(12px); }
+  .mobile-nav { position: fixed; z-index: 4; inset: auto 0 0; display: grid; grid-template-columns: repeat(6, 1fr); align-items: center; gap: 4px; padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: rgba(251, 252, 251, .98); backdrop-filter: blur(12px); }
   .mobile-nav.salesperson-mobile-nav { grid-template-columns: repeat(3, 1fr); }
   .mobile-nav-item, .mobile-sell { min-height: 52px; display: grid; place-items: center; gap: 2px; padding: 4px; color: var(--muted); border: 0; border-radius: 10px; background: transparent; }
   .mobile-nav-item svg, .mobile-sell svg { width: 20px; }
@@ -733,17 +733,19 @@ button { cursor: pointer; }
   .mobile-sell { color: #fff; background: var(--teal); box-shadow: 0 4px 12px rgba(13, 107, 93, .2); }
   .notice { right: 12px; left: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); max-width: none; }
 
-  .auth-page { grid-template-columns: minmax(0, 1fr); }
+  .auth-page { display: block; min-width: 0; }
+  .auth-page, .auth-aside, .auth-form-area, .auth-form { width: 100%; min-width: 0; max-width: 100%; overflow-x: hidden; }
   .auth-aside { min-height: auto; padding: 32px 20px; gap: 24px; }
-  .auth-aside h1 { max-width: 100%; font-size: 28px; line-height: 1.05; letter-spacing: -.04em; }
-  .auth-aside > div > .fui-Text:not(.auth-eyebrow) { max-width: 100%; font-size: 13px; }
+  .auth-aside h1 { max-width: 100%; font-size: 28px; line-height: 1.05; letter-spacing: -.04em; overflow-wrap: anywhere; }
+  .auth-aside > div > .fui-Text:not(.auth-eyebrow) { max-width: 100%; font-size: 13px; overflow-wrap: anywhere; }
   .auth-points { gap: 8px; }
   .auth-points p { font-size: 13px; }
-  .auth-form-area { padding: 32px 20px 48px; }
-  .auth-form { width: 100%; }
+  .auth-form-area { display: block; padding: 32px 20px 48px; }
+  .auth-form { width: 100%; margin-inline: auto; }
   .auth-form h2 { font-size: 27px; }
-  .auth-form .fui-Input { min-height: var(--tap); }
-  .auth-form .fui-Input input { font-size: 16px; }
+  .auth-form .fui-Field, .auth-form .fui-Input, .auth-form .fui-Button { min-width: 0; max-width: 100%; }
+  .auth-form .fui-Input { width: 100%; min-height: var(--tap); }
+  .auth-form .fui-Input input { min-width: 0; font-size: 16px; }
 }
 
 @media (max-width: 380px) {
@@ -819,4 +821,35 @@ button { cursor: pointer; }
 @media (max-width: 380px) {
   .sale-quantity-grid, .stock-rate-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sale-line-total { grid-column: 1 / -1; grid-row: auto; justify-items: start; text-align: left; }
+}
+
+/* ---------------------------------------------------------- narrow phones */
+
+@media (max-width: 520px) {
+  /* Product cards need one readable name column on real phones. Two cards
+     side-by-side made the price and long product names compete for the same
+     170px of space. */
+  .pos-product-list,
+  .sale-product-list { grid-template-columns: minmax(0, 1fr); }
+  .pos-product { grid-template-columns: 34px minmax(0, 1fr) auto; min-height: 58px; }
+  .pos-product > span { width: 34px; height: 34px; }
+  .pos-product b { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+
+  .dialog-intro-action { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .dialog-intro-action > .fui-Button { justify-self: start; }
+  .supplier-filter-card { max-width: 145px; }
+
+  .invoice-dialog .fui-DialogContent { padding-inline: 12px; }
+  .invoice-dialog-actions { padding-inline: 12px !important; }
+  .invoice-paper { border-radius: 12px; }
+  .invoice-meta { gap: 13px 10px; }
+  .invoice-line { padding-inline: 12px; }
+  .invoice-total { padding-inline: 14px; }
+
+  .table-row.table-grid,
+  .team-invoice-row,
+  .product-row { border-radius: 14px; }
+  .cell-action,
+  .cell-sale-actions .fui-Button,
+  .team-invoice-row > .fui-Button { min-height: 44px; }
 }

@@ -43,6 +43,7 @@ import {
   Eye20Regular,
   Home24Regular,
   Money24Regular,
+  Navigation24Regular,
   People24Regular,
   PersonAdd24Regular,
   Print20Regular,
@@ -114,14 +115,18 @@ const nav = [
   { id: "sales", label: "Sales", icon: Receipt24Regular },
   { id: "purchases", label: "Purchases", icon: Cart24Regular },
   { id: "inventory", label: "Inventory", icon: Box24Regular },
+];
+
+const moreNav = [
   { id: "contacts", label: "Contacts", icon: People24Regular },
   { id: "suppliers", label: "Suppliers", icon: Building24Regular },
   { id: "accounting", label: "Accounting", icon: Wallet24Regular },
   { id: "reports", label: "Reports", icon: ChartMultiple24Regular },
   { id: "sales-team", label: "Sales team", icon: People24Regular },
+  { id: "settings", label: "Settings", icon: Settings24Regular },
 ];
 
-const appViews = new Set([...nav.map((item) => item.id), "settings"]);
+const appViews = new Set([...nav.map((item) => item.id), ...moreNav.map((item) => item.id)]);
 
 function readAppRoute() {
   if (typeof window === "undefined") return { view: "overview", dialog: "", record: "", kind: "", type: "" };
@@ -396,7 +401,7 @@ function Dashboard({ sales, products, onSell, onAddStock, onAddProduct, onAddExp
 
         <Card className="action-card">
           <Text className="card-kicker">Quick entry</Text>
-          <h2>Keep your books current.</h2>
+          <h2>Keep your records current.</h2>
           <Text>Every entry records the stock and financial impact together.</Text>
           <div className="quick-actions">
             <Button icon={<Receipt24Regular />} onClick={onSell}>Record sale</Button>
@@ -1565,6 +1570,7 @@ function AccountantApp() {
   const navigateToView = useCallback((nextView) => {
     closeAllDialogs();
     setView(nextView);
+    setMoreOpen(false);
     writeRoute({ view: nextView });
   }, [closeAllDialogs, writeRoute]);
 
@@ -1844,6 +1850,7 @@ function AccountantApp() {
   };
   const openSaleDialog = () => {
     setSaleOpen(true);
+    setMoreOpen(false);
     openDialogRoute("sale");
   };
   const changeSaleDialog = (isOpen) => {
@@ -2070,11 +2077,8 @@ function AccountantApp() {
   const handleDeleteSale = (sale, rawInvoice = null) => openDeleteDialog("sale", sale, rawInvoice);
   const manager = isManagerRole(memberRole);
   const salesperson = memberRole === "salesperson";
-  const visibleNav = manager ? nav : nav.filter((item) => item.id === "sales");
-  const passcodeNav = { id: "settings", label: "Passcode", icon: Settings24Regular };
-  const mobileItems = salesperson
-    ? [...visibleNav, passcodeNav]
-    : [nav.find((item) => item.id === "overview"), nav.find((item) => item.id === "sales"), nav.find((item) => item.id === "sales-team"), nav.find((item) => item.id === "inventory"), { id: "settings", label: "Settings", icon: Settings24Regular }].filter(Boolean);
+  const visibleNav = manager ? nav : [{ id: "sales", label: "Sales", icon: Receipt24Regular }];
+  const [moreOpen, setMoreOpen] = useState(false);
 
   if (supabase && !hydrated) return <main className="auth-loading"><span></span><span></span><span></span></main>;
 
@@ -2091,6 +2095,8 @@ function AccountantApp() {
     settings: <SettingsView cloudReady={cloudReady} canManage={manager} />,
   }[view];
 
+  const allNavItems = [...nav, ...moreNav];
+
   return <main className="app-shell">
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark"><Building24Regular /></span><div><strong>Bismillah G.</strong><Text>Store accountant</Text></div></div>
@@ -2098,15 +2104,19 @@ function AccountantApp() {
       <nav className="sidebar-nav">{visibleNav.map((item) => {
         const Icon = item.icon;
         return <button className={view === item.id ? "nav-item active" : "nav-item"} onClick={() => navigateToView(item.id)} key={item.id}><Icon /><span>{item.label}</span>{item.id === "inventory" && lowStockCount ? <Badge appearance="filled" color="warning">{lowStockCount}</Badge> : null}</button>;
-      })}</nav>
-      <div className="sidebar-bottom"><button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => navigateToView("settings")}><Settings24Regular /><span>{manager ? "Settings" : "Passcode"}</span></button><div className="owner"><span>{sellerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{sellerName}</strong><Text>{salesperson ? "Salesperson" : "Owner"}</Text></div></div></div>
+      })}
+      {manager ? <div className="more-nav-wrapper"><button className={`nav-item more-toggle ${moreOpen ? "active" : ""}`} onClick={() => setMoreOpen((prev) => !prev)}><Navigation24Regular /><span>More</span><ChevronDown16Regular /></button>
+      {moreOpen ? <div className="more-dropdown">{moreNav.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "nav-item active" : "nav-item"} onClick={() => { navigateToView(item.id); setMoreOpen(false); }} key={item.id}><Icon /><span>{item.label}</span></button>; })}</div> : null}</div> : null}
+      </nav>
+      <div className="sidebar-bottom">{manager ? <button className="nav-item sell-button" onClick={openSaleDialog}><Add24Regular /><span>New sale</span></button> : null}<div className="owner"><span>{sellerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{sellerName}</strong><Text>{salesperson ? "Salesperson" : "Owner"}</Text></div></div></div>
     </aside>
-    <section className="mobile-bar"><div className="brand-mark"><Building24Regular /></div><Text>{business}</Text><Button appearance="subtle" icon={<Settings24Regular />} aria-label="Open app settings" onClick={() => navigateToView("settings")} /></section>
+    <section className="mobile-bar"><div className="brand-mark"><Building24Regular /></div><Text>{business}</Text></section>
     <section className="workspace">
-      <header className="topbar"><div className="crumb"><Text>{salesperson ? "My sales workspace" : "Business ledger"}</Text><span>/</span><strong>{nav.find((item) => item.id === view)?.label || "Settings"}</strong></div><div className="top-actions"><div className={cloudReady ? "sync-state synced" : "sync-state"}><span></span>{cloudReady ? "Cloud sync active" : "Saved locally"}</div></div></header>
+      <header className="topbar"><div className="crumb"><Text>{salesperson ? "My sales workspace" : "Business ledger"}</Text><span>/</span><strong>{allNavItems.find((item) => item.id === view)?.label || "Settings"}</strong></div><div className="top-actions"><div className={cloudReady ? "sync-state synced" : "sync-state"}><span></span>{cloudReady ? "Cloud sync active" : "Saved locally"}</div></div></header>
       <div className="page-content">{content}</div>
     </section>
-    <nav className={salesperson ? "mobile-nav salesperson-mobile-nav" : "mobile-nav"}>{mobileItems.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => navigateToView(item.id)}><Icon /><span>{item.label}</span></button>; })}<button className="mobile-sell" onClick={openSaleDialog}><Add24Regular /><span>Sell</span></button></nav>
+    <nav className={salesperson ? "mobile-nav salesperson-mobile-nav" : "mobile-nav"}>{visibleNav.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => navigateToView(item.id)}><Icon /><span>{item.label}</span></button>; })}<button className={`mobile-nav-item ${moreOpen ? "active" : ""}`} onClick={() => setMoreOpen((prev) => !prev)}><Navigation24Regular /><span>More</span></button><button className="mobile-sell" onClick={openSaleDialog}><Add24Regular /><span>Sell</span></button></nav>
+    {moreOpen ? <div className="mobile-overlay" onClick={() => setMoreOpen(false)}><div className="mobile-menu" onClick={(e) => e.stopPropagation()}>{moreNav.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => { navigateToView(item.id); setMoreOpen(false); }}><Icon /><span>{item.label}</span></button>; })}</div></div> : null}
     {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
     <EnhancedSaleDialog open={saleOpen} onOpenChange={changeSaleDialog} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={manager ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
     <EnhancedSaleEditDialog open={saleEditOpen} onOpenChange={changeSaleEditDialog} products={products} customers={customers} sale={editingSale?.sale} defaultSeller={sellerName} onCreateCustomer={addContact} onAddProduct={manager ? () => openProduct("sale-edit") : undefined} onComplete={handleUpdateSale} />

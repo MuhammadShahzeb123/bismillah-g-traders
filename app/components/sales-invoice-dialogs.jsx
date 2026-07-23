@@ -50,17 +50,22 @@ function StockEmptyState({ onAddProduct }) {
 }
 
 function ProductSelectionPanel({ products, onAdd, onAddProduct }) {
+  const maxVisibleProducts = 12;
+  const maxVisibleSuppliers = 8;
   const [query, setQuery] = useState("");
   const [selectedSupplier, setSelectedSupplier] = useState("");
   const normalizedQuery = query.trim().toLowerCase();
   const suppliers = useMemo(() => Array.from(new Set(products.map((product) => cleanSupplier(product.supplier)))).sort((a, b) => a.localeCompare(b)), [products]);
-  const supplierResults = useMemo(() => suppliers.filter((supplier) => !normalizedQuery || supplier.toLowerCase().includes(normalizedQuery)), [normalizedQuery, suppliers]);
-  const productResults = useMemo(() => products.filter((product) => {
+  const supplierResults = useMemo(() => suppliers
+    .filter((supplier) => normalizedQuery && supplier.toLowerCase().includes(normalizedQuery))
+    .slice(0, maxVisibleSuppliers), [normalizedQuery, suppliers]);
+  const matchingProducts = useMemo(() => products.filter((product) => {
     const supplier = cleanSupplier(product.supplier).toLowerCase();
     const matchesSupplier = !selectedSupplier || cleanSupplier(product.supplier) === selectedSupplier;
     const matchesSearch = !normalizedQuery || product.name.toLowerCase().includes(normalizedQuery) || supplier.includes(normalizedQuery);
     return matchesSupplier && matchesSearch;
   }), [normalizedQuery, products, selectedSupplier]);
+  const productResults = matchingProducts.slice(0, maxVisibleProducts);
 
   return <div className="pos-products sale-product-picker">
     <div className="dialog-intro dialog-intro-action">
@@ -68,12 +73,9 @@ function ProductSelectionPanel({ products, onAdd, onAddProduct }) {
       {onAddProduct ? <Button appearance="subtle" icon={<Add24Regular />} onClick={onAddProduct}>New product</Button> : null}
     </div>
     <div className="sale-search-field"><Search20Regular /><Input aria-label="Search products or suppliers" placeholder="Search product or supplier" value={query} onChange={(_, data) => setQuery(data.value)} /></div>
-    <div className="supplier-filter" aria-label="Filter products by supplier">
-      <button type="button" className={!selectedSupplier ? "supplier-filter-card active" : "supplier-filter-card"} aria-pressed={!selectedSupplier} onClick={() => setSelectedSupplier("")}><Building24Regular /><span>All suppliers</span></button>
-      {suppliers.map((supplier) => <button type="button" key={supplier} className={selectedSupplier === supplier ? "supplier-filter-card active" : "supplier-filter-card"} aria-pressed={selectedSupplier === supplier} onClick={() => setSelectedSupplier(supplier)}><Building24Regular /><span>{supplier}</span></button>)}
-    </div>
-    {normalizedQuery && supplierResults.length ? <div className="search-result-group" aria-label="Supplier results"><Text className="search-result-heading">Supplier results</Text><div className="search-result-list">{supplierResults.map((supplier) => <button type="button" className="supplier-search-result" key={supplier} onClick={() => setSelectedSupplier(supplier)}><Building24Regular /><span><b>Supplier</b>{supplier}</span></button>)}</div></div> : null}
-    <div className="search-result-group"><Text className="search-result-heading">{normalizedQuery ? "Product results" : selectedSupplier ? `${selectedSupplier} products` : "Products"}</Text><div className="pos-product-list sale-product-list">{productResults.length ? productResults.map((product) => <button type="button" className="pos-product" onClick={() => onAdd(product)} key={product.id} disabled={!product.stock}><span>{product.name.slice(0, 1)}</span><div><strong>{product.name}</strong><small><b>Product</b> · {cleanSupplier(product.supplier)}</small><small>{product.stock ? `${product.stock} individual items available` : "Out of stock"}</small></div><b>{money(product.piecePrice ?? product.itemPrice)}<small>per piece</small></b></button>) : products.length ? <div className="transaction-empty-state compact"><Search20Regular /><strong>No matching products</strong><Text>Try another product or supplier name.</Text></div> : <StockEmptyState onAddProduct={onAddProduct} />}</div></div>
+    {selectedSupplier ? <div className="selected-supplier"><Building24Regular /><span>Supplier: <strong>{selectedSupplier}</strong></span><button type="button" onClick={() => setSelectedSupplier("")} aria-label="Clear supplier filter">Clear</button></div> : null}
+    {normalizedQuery && supplierResults.length ? <div className="search-result-group" aria-label="Supplier results"><Text className="search-result-heading">Suppliers matching “{query.trim()}”</Text><div className="search-result-list">{supplierResults.map((supplier) => <button type="button" className="supplier-search-result" key={supplier} onClick={() => setSelectedSupplier(supplier)}><Building24Regular /><span><b>Select supplier</b>{supplier}</span></button>)}</div></div> : null}
+    <div className="search-result-group"><div className="picker-heading-row"><Text className="search-result-heading">{normalizedQuery ? "Matching products" : selectedSupplier ? `${selectedSupplier} products` : "Products"}</Text>{matchingProducts.length > productResults.length ? <Text className="picker-result-count">Showing {productResults.length} of {matchingProducts.length}. Keep typing to narrow it down.</Text> : !normalizedQuery && matchingProducts.length > 0 ? <Text className="picker-result-count">Showing the first {productResults.length}. Search to find a specific product.</Text> : null}</div><div className="pos-product-list sale-product-list">{productResults.length ? productResults.map((product) => <button type="button" className="pos-product" onClick={() => onAdd(product)} key={product.id} disabled={!product.stock}><span>{product.name.slice(0, 1)}</span><div><strong>{product.name}</strong><small><b>Product</b> / {cleanSupplier(product.supplier)}</small><small>{product.stock ? `${product.stock} individual items available` : "Out of stock"}</small></div><b>{money(product.piecePrice ?? product.itemPrice)}<small>per piece</small></b></button>) : products.length ? <div className="transaction-empty-state compact"><Search20Regular /><strong>No matching products</strong><Text>Try another product or supplier name.</Text></div> : <StockEmptyState onAddProduct={onAddProduct} />}</div></div>
   </div>;
 }
 
@@ -101,15 +103,27 @@ function QuantityInput({ label, value, onChange, productName }) {
 
 function SaleLine({ line, product, onQuantityChange, onWholesaleChange, onRemove }) {
   const pricing = calculateSaleLine(product, line);
-  return <div className="cart-line sale-cart-line">
-    <div className="cart-line-identity"><strong>{product.name}</strong><Text>{productPackFormula(product)} · {pricing.unit}</Text></div>
-    <Button className="cart-line-remove" appearance="subtle" icon={<Dismiss24Regular />} aria-label={`Remove ${product.name} from the invoice`} onClick={onRemove} />
-    <div className="sale-quantity-grid">
+  return <div className="sale-line">
+    <div className="sale-line-head">
+      <div className="sale-line-info">
+        <strong>{product.name}</strong>
+        <Text>{productPackFormula(product)}</Text>
+      </div>
+      <div className="sale-line-actions">
+        <strong className="sale-line-price">{money(pricing.lineTotal)}</strong>
+        <Button className="sale-line-remove" appearance="subtle" icon={<Dismiss24Regular />} aria-label={`Remove ${product.name}`} onClick={onRemove} />
+      </div>
+    </div>
+    <Text className="sale-line-pack">{pricing.unit}</Text>
+    <div className="sale-qty-row">
       <QuantityInput label="Cartons" value={pricing.cartons} productName={product.name} onChange={(value) => onQuantityChange("cartonQuantity", value)} />
       <QuantityInput label="Pieces" value={pricing.pieces} productName={product.name} onChange={(value) => onQuantityChange("pieceQuantity", value)} />
     </div>
-    <details className="line-more-options"><summary>More options</summary><label><input type="checkbox" checked={Boolean(line.applyWholesaleRate)} onChange={(event) => onWholesaleChange(event.target.checked)} /><span>Apply wholesale rate</span></label><Text>{pricing.usesWholesaleRate ? `${money(pricing.wholesalePiecePrice)} wholesale per piece is active.` : `Loose pieces use the retail rate until you apply wholesale.`}</Text></details>
-    <div className="sale-line-total"><Text>{pricing.usesWholesaleRate ? "Wholesale rate" : "Retail rate"}</Text><strong>{money(pricing.lineTotal)}</strong></div>
+    <label className="sale-wholesale-toggle">
+      <input type="checkbox" checked={Boolean(line.applyWholesaleRate)} onChange={(event) => onWholesaleChange(event.target.checked)} />
+      <span>Wholesale rate</span>
+      <Text>{pricing.usesWholesaleRate ? `${money(pricing.wholesalePiecePrice)}/piece` : `${money(pricing.retailPiecePrice)}/piece retail`}</Text>
+    </label>
   </div>;
 }
 

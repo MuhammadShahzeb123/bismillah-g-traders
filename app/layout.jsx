@@ -2,8 +2,8 @@ import "./globals.css";
 import Providers from "./providers";
 
 export const metadata = {
-  title: "Bismillah G. Traders | Store Accountant",
-  description: "Inventory, sales, purchases, and accounting for independent stores.",
+  title: "Bismillah G. Traders | General Store Management",
+  description: "Inventory, sales, purchases, and accounting for your store.",
 };
 
 export default function RootLayout({ children }) {

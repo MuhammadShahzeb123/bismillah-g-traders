@@ -50,17 +50,21 @@ export function useAppPasscode() {
 }
 
 function PasscodeScreen({ onUnlock }) {
+  const [mounted, setMounted] = useState(false);
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const inputRef = useRef(null);
 
+  useEffect(() => { setMounted(true); }, []);
+
   useEffect(() => {
+    if (!mounted) return undefined;
     setCode("");
     setMessage("");
     const timer = window.setTimeout(() => inputRef.current?.focus(), 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [mounted]);
 
   const updateCode = (next) => {
     setMessage("");
@@ -80,11 +84,11 @@ function PasscodeScreen({ onUnlock }) {
   };
 
   const keypad = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-  const screen = <section className="passcode-lock" aria-label="App locked">
+  const screen = <section className="passcode-lock" role="dialog" aria-modal="true" aria-labelledby="passcode-title">
     <form className="passcode-card" onSubmit={submit}>
       <div className="passcode-mark" aria-hidden="true">BG</div>
       <Text className="passcode-kicker">Bismillah G. Traders</Text>
-      <h1>Enter passcode</h1>
+      <h1 id="passcode-title">Enter passcode</h1>
       <Text className="passcode-copy">Your work is still open. Enter the store passcode to continue where you left off.</Text>
       <Input
         ref={inputRef}
@@ -109,7 +113,7 @@ function PasscodeScreen({ onUnlock }) {
     </form>
   </section>;
 
-  return typeof document === "undefined" ? null : createPortal(screen, document.body);
+  return !mounted || typeof document === "undefined" ? null : createPortal(screen, document.body);
 }
 
 export default function AppPasscodeLock({ children }) {
@@ -178,5 +182,8 @@ export default function AppPasscodeLock({ children }) {
   }, []);
 
   const contextValue = useMemo(() => ({ lockNow, changePasscode }), [changePasscode, lockNow]);
-  return <PasscodeLockContext.Provider value={contextValue}>{children}{locked ? <PasscodeScreen onUnlock={unlock} /> : null}</PasscodeLockContext.Provider>;
+  return <PasscodeLockContext.Provider value={contextValue}>
+    <div className="app-lock-content" aria-hidden={locked ? "true" : undefined} inert={locked ? true : undefined}>{children}</div>
+    {locked ? <PasscodeScreen onUnlock={unlock} /> : null}
+  </PasscodeLockContext.Provider>;
 }

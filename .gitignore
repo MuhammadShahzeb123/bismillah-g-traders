@@ -1,6 +1,7 @@
 node_modules/
 .next/
 out/
+.context/
 .env*
 !.env.example
 .agents/

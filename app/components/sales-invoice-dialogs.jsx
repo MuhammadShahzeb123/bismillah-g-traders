@@ -45,6 +45,10 @@ function cleanSupplier(value) {
   return value && value !== "Not assigned" ? value : "Unassigned";
 }
 
+function EntryDialogTitle({ page, title, onClose }) {
+  return <DialogTitle action={page ? <Button appearance="subtle" icon={<ArrowLeft24Regular />} aria-label="Back to sales" onClick={onClose} /> : <Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close sale" onClick={onClose} />}>{title}</DialogTitle>;
+}
+
 function StockEmptyState({ onAddProduct }) {
   return <div className="transaction-empty-state"><Box24Regular /><strong>No products available</strong><Text>Add a product before creating an invoice.</Text>{onAddProduct ? <Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button> : null}</div>;
 }
@@ -97,12 +101,15 @@ function CustomerPicker({ contacts, value, onChange, onCreate, disabled }) {
   </div>;
 }
 
-function QuantityInput({ label, value, onChange, productName }) {
-  return <Field className="sale-quantity-field" label={label}><Input aria-label={`${label} for ${productName}`} type="number" inputMode="numeric" min="0" step="1" value={String(value)} onChange={(_, data) => onChange(data.value)} /></Field>;
+function QuantityInput({ label, value, onChange, productName, max }) {
+  return <Field className="sale-quantity-field" label={label} hint={`Up to ${max}`}><Input aria-label={`${label} for ${productName}`} type="number" inputMode="numeric" min="0" max={max} step="1" value={String(value)} onChange={(_, data) => onChange(data.value)} /></Field>;
 }
 
-function SaleLine({ line, product, onQuantityChange, onWholesaleChange, onRemove }) {
+function SaleLine({ line, product, stockLimit, onQuantityChange, onWholesaleChange, onRemove }) {
   const pricing = calculateSaleLine(product, line);
+  const quantities = lineQuantities(line);
+  const cartonMax = maxQuantityForField(product, quantities, "cartonQuantity", stockLimit);
+  const pieceMax = maxQuantityForField(product, quantities, "pieceQuantity", stockLimit);
   return <div className="sale-line">
     <div className="sale-line-head">
       <div className="sale-line-info">
@@ -116,8 +123,8 @@ function SaleLine({ line, product, onQuantityChange, onWholesaleChange, onRemove
     </div>
     <Text className="sale-line-pack">{pricing.unit}</Text>
     <div className="sale-qty-row">
-      <QuantityInput label="Cartons" value={pricing.cartons} productName={product.name} onChange={(value) => onQuantityChange("cartonQuantity", value)} />
-      <QuantityInput label="Pieces" value={pricing.pieces} productName={product.name} onChange={(value) => onQuantityChange("pieceQuantity", value)} />
+      <QuantityInput label="Cartons" value={pricing.cartons} max={cartonMax} productName={product.name} onChange={(value) => onQuantityChange("cartonQuantity", value)} />
+      <QuantityInput label="Pieces" value={pricing.pieces} max={pieceMax} productName={product.name} onChange={(value) => onQuantityChange("pieceQuantity", value)} />
     </div>
     <label className="sale-wholesale-toggle">
       <input type="checkbox" checked={Boolean(line.applyWholesaleRate)} onChange={(event) => onWholesaleChange(event.target.checked)} />
@@ -161,7 +168,7 @@ function makeQuantityChange(product, line, field, rawValue, stockLimit) {
   return createSaleLine(product, next);
 }
 
-function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSeller, onCreateCustomer, onAddProduct, onComplete, lockSeller = false, sale = null, title, submitLabel, page = false }) {
+function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSeller, onCreateCustomer, onAddProduct, onComplete, lockSeller = false, sale = null, title, submitLabel, page = false, preserveDraft = false }) {
   const [cart, setCart] = useState([]);
   const [customer, setCustomer] = useState("Walk-in customer");
   const [seller, setSeller] = useState(defaultSeller || "Store staff");
@@ -186,8 +193,9 @@ function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSe
         setMethod("Cash");
       }
     }
-    wasOpen.current = open;
-  }, [defaultSeller, open, products, sale]);
+    if (open) wasOpen.current = true;
+    else if (!preserveDraft) wasOpen.current = false;
+  }, [defaultSeller, open, preserveDraft, products, sale]);
 
   const originalQuantity = (product) => {
     if (!sale) return 0;
@@ -196,6 +204,8 @@ function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSe
   };
   const stockLimit = (product) => Math.floor(Math.max(0, Number(product.stock) || 0) + originalQuantity(product));
   const total = cart.reduce((sum, line) => sum + calculateSaleLine(line, line).lineTotal, 0);
+  const normalizedMethod = paymentOptions.find(([value, label]) => value === method || label === method)?.[0] || method;
+  const creditNeedsCustomer = normalizedMethod === "Credit" && (!customer.trim() || customer === "Walk-in customer");
   const cartIsValid = cart.length > 0 && cart.every((line) => {
     const product = products.find((item) => item.id === line.id) || line;
     const quantity = itemQuantityForLine(line, product);
@@ -220,10 +230,10 @@ function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSe
   });
 
   const complete = async () => {
-    if (!cartIsValid || !seller.trim() || submitting) return;
+    if (!cartIsValid || creditNeedsCustomer || !seller.trim() || submitting) return;
     setSubmitting(true);
     try {
-      const result = await onComplete({ cart, customer, seller: seller.trim(), method, total: Math.round((total + Number.EPSILON) * 100) / 100 });
+      const result = await onComplete({ cart, customer, seller: seller.trim(), method: normalizedMethod, total: Math.round((total + Number.EPSILON) * 100) / 100 });
       if (result === false) return;
       onOpenChange(false);
     } finally {
@@ -231,7 +241,7 @@ function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSe
     }
   };
 
-  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className={page ? "transaction-dialog route-form-dialog" : "transaction-dialog"}><DialogBody><DialogTitle action={<Button appearance="subtle" icon={page ? <ArrowLeft24Regular /> : <Dismiss24Regular />} aria-label={page ? "Back to sales" : "Close sale"} onClick={() => onOpenChange(false)} />}>{title}</DialogTitle><DialogContent><div className="pos-layout sale-pos-layout"><ProductSelectionPanel products={products} onAdd={addProduct} onAddProduct={onAddProduct} /><div className="cart-panel"><div className="dialog-intro"><Text>Invoice summary</Text><span>{cart.length ? `${cart.length} product${cart.length === 1 ? "" : "s"} selected` : "No products selected"}</span></div><div className="cart-lines">{cart.length ? cart.map((line) => { const product = products.find((item) => item.id === line.id) || line; return <SaleLine key={line.id} line={line} product={product} onQuantityChange={(field, value) => updateLine(line.id, { quantityField: field, value })} onWholesaleChange={(applyWholesaleRate) => updateLine(line.id, { applyWholesaleRate })} onRemove={() => setCart((current) => current.filter((item) => item.id !== line.id))} />; }) : <div className="transaction-empty-state compact"><Box24Regular /><strong>Invoice is empty</strong><Text>Choose a product from the list to begin.</Text></div>}</div><div className="invoice-fields"><CustomerPicker contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} disabled={lockSeller} /><Field label="Sold by" required><Input value={seller} disabled={lockSeller} onChange={(_, data) => setSeller(data.value)} /></Field><Field label="Payment"><Dropdown value={paymentLabel(method)} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}>{paymentOptions.map(([value, label]) => <Option key={value} value={value}>{label}</Option>)}</Dropdown></Field></div><div className="cart-total"><span>Invoice total</span><strong>{money(total)}</strong></div></div></div></DialogContent><DialogActions><Button appearance="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!cartIsValid || !seller.trim() || submitting} onClick={complete}>{submitting ? "Saving invoice" : submitLabel}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className={page ? "transaction-dialog route-form-dialog" : "transaction-dialog"}><DialogBody><EntryDialogTitle page={page} title={title} onClose={() => onOpenChange(false)} /><DialogContent><div className="pos-layout sale-pos-layout"><ProductSelectionPanel products={products} onAdd={addProduct} onAddProduct={onAddProduct} /><div className="cart-panel"><div className="dialog-intro"><Text>Invoice summary</Text><span>{cart.length ? `${cart.length} product${cart.length === 1 ? "" : "s"} selected` : "No products selected"}</span></div><div className="cart-lines">{cart.length ? cart.map((line) => { const product = products.find((item) => item.id === line.id) || line; return <SaleLine key={line.id} line={line} product={product} stockLimit={stockLimit(product)} onQuantityChange={(field, value) => updateLine(line.id, { quantityField: field, value })} onWholesaleChange={(applyWholesaleRate) => updateLine(line.id, { applyWholesaleRate })} onRemove={() => setCart((current) => current.filter((item) => item.id !== line.id))} />; }) : <div className="transaction-empty-state compact"><Box24Regular /><strong>Invoice is empty</strong><Text>Choose a product from the list to begin.</Text></div>}</div><div className="invoice-fields"><CustomerPicker contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} disabled={lockSeller} /><Field label="Sold by" required><Input value={seller} maxLength={100} disabled={lockSeller} onChange={(_, data) => setSeller(data.value)} /></Field><Field label="Payment"><Dropdown value={paymentLabel(method)} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}>{paymentOptions.map(([value, label]) => <Option key={value} value={value}>{label}</Option>)}</Dropdown></Field></div>{creditNeedsCustomer ? <Text className="form-guidance-error" role="status">Choose or enter a named customer before using pay later.</Text> : null}<div className="cart-total"><span>Invoice total</span><strong>{money(total)}</strong></div></div></div></DialogContent><DialogActions><Button appearance="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!cartIsValid || creditNeedsCustomer || !seller.trim() || submitting} onClick={complete}>{submitting ? "Saving invoice" : submitLabel}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
 }
 
 export function EnhancedSaleDialog(props) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Button,
   Dialog,
@@ -15,7 +15,7 @@ import {
   Option,
   Text,
 } from "@fluentui/react-components";
-import { Add24Regular, Box24Regular, Building24Regular, Dismiss24Regular, Search20Regular } from "@fluentui/react-icons";
+import { Add24Regular, ArrowLeft24Regular, Box24Regular, Building24Regular, Dismiss24Regular, Search20Regular } from "@fluentui/react-icons";
 import { calculateStockReceiptLine, createStockReceiptLine, lineQuantities } from "@/app/lib/sale-pricing";
 
 const currency = new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR", maximumFractionDigits: 0 });
@@ -77,13 +77,16 @@ function ReceiptRateField({ label, value, onChange }) {
 
 function StockLine({ line, onChange, onRemove }) {
   const receipt = calculateStockReceiptLine(line, line);
-  return <div className="stock-receipt-line"><div className="cart-line-identity"><strong>{line.name}</strong><Text>{receipt.quantityInItems} units received</Text></div><Button className="cart-line-remove" appearance="subtle" icon={<Dismiss24Regular />} aria-label={`Remove ${line.name} from stock receipt`} onClick={onRemove} /><div className="sale-qty-row"><ReceiptQuantityField label="Cartons received" productName={line.name} value={receipt.cartons} onChange={(value) => onChange("cartonQuantity", whole(value))} /><ReceiptQuantityField label="Pieces received" productName={line.name} value={receipt.pieces} onChange={(value) => onChange("pieceQuantity", whole(value))} /></div><div className="sale-qty-row"><ReceiptRateField label="Carton price (PKR)" value={receipt.cartonRate} onChange={(value) => onChange("cartonRate", value)} /><ReceiptRateField label="Piece price (PKR)" value={receipt.pieceRate} onChange={(value) => onChange("pieceRate", value)} /></div><div className="sale-line-total"><Text>Received total</Text><strong>{money(receipt.total)}</strong></div></div>;
+  return <div className="stock-receipt-line"><div className="cart-line-identity"><strong>{line.name}</strong><Text>{receipt.quantityInItems > 0 ? receipt.unit : "No cartons or pieces entered"} received</Text></div><Button className="cart-line-remove" appearance="subtle" icon={<Dismiss24Regular />} aria-label={`Remove ${line.name} from stock receipt`} onClick={onRemove} /><div className="sale-qty-row"><ReceiptQuantityField label="Cartons received" productName={line.name} value={receipt.cartons} onChange={(value) => onChange("cartonQuantity", whole(value))} /><ReceiptQuantityField label="Pieces received" productName={line.name} value={receipt.pieces} onChange={(value) => onChange("pieceQuantity", whole(value))} /></div><div className="sale-qty-row"><ReceiptRateField label="Carton price (PKR)" value={receipt.cartonRate} onChange={(value) => onChange("cartonRate", value)} /><ReceiptRateField label="Piece price (PKR)" value={receipt.pieceRate} onChange={(value) => onChange("pieceRate", value)} /></div><div className="sale-line-total"><Text>Received total</Text><strong>{money(receipt.total)}</strong></div></div>;
 }
 
-export default function AddStockDialog({ open, onOpenChange, products, suppliers, onCreateSupplier, onAddProduct, onComplete }) {
-  const [supplier, setSupplier] = useState("");
+export default function AddStockDialog({ open, onOpenChange, products, suppliers, onCreateSupplier, onAddProduct, onComplete, defaultSupplier = "", page = false }) {
+  const [supplier, setSupplier] = useState(defaultSupplier);
   const [lines, setLines] = useState([]);
   const [status, setStatus] = useState("Due");
+  useEffect(() => {
+    if (open) setSupplier(defaultSupplier);
+  }, [defaultSupplier, open]);
   const total = lines.reduce((sum, line) => sum + calculateStockReceiptLine(line, line).total, 0);
   const canSubmit = Boolean(supplier) && lines.some((line) => calculateStockReceiptLine(line, line).quantityInItems > 0);
   const addProduct = (product) => setLines((current) => {
@@ -101,5 +104,5 @@ export default function AddStockDialog({ open, onOpenChange, products, suppliers
     onOpenChange(false);
   };
 
-  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className="transaction-dialog add-stock-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close add stock" onClick={() => onOpenChange(false)} />}>Add stock</DialogTitle><DialogContent>{products.length ? <div className="stock-workflow"><SupplierChooser contacts={suppliers} products={products} value={supplier} onChange={setSupplier} onCreate={onCreateSupplier} /><ReceiptProductPicker products={products} supplier={supplier} onAdd={addProduct} onAddProduct={onAddProduct} /><section className="stock-receipt-panel"><div className="dialog-intro"><Text>Stock details</Text><span>Enter what arrived and the price for each package size.</span></div><div className="stock-receipt-lines">{lines.length ? lines.map((line) => <StockLine key={line.id} line={line} onChange={(key, value) => updateLine(line.id, key, value)} onRemove={() => setLines((current) => current.filter((item) => item.id !== line.id))} />) : <div className="transaction-empty-state compact"><Box24Regular /><strong>No products selected</strong><Text>Choose a supplier and tap one or more products.</Text></div>}</div><Field label="Payment"><Dropdown value={status === "Due" ? "Pay later" : "Paid now"} selectedOptions={[status]} onOptionSelect={(_, data) => setStatus(data.optionValue)}><Option value="Due">Pay later</Option><Option value="Paid">Paid now</Option></Dropdown></Field><div className="cart-total"><span>Stock receipt total</span><strong>{money(total)}</strong></div></section></div> : <div className="transaction-empty-state"><Box24Regular /><strong>Add a product first</strong><Text>Products need packaging and rates before stock can be received.</Text>{onAddProduct ? <Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button> : null}</div>}</DialogContent><DialogActions><Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!canSubmit} onClick={submit}>Post stock receipt</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className={page ? "transaction-dialog add-stock-dialog route-form-dialog" : "transaction-dialog add-stock-dialog"}><DialogBody><DialogTitle action={<Button appearance="subtle" icon={page ? <ArrowLeft24Regular /> : <Dismiss24Regular />} aria-label={page ? "Back to purchases" : "Close add stock"} onClick={() => onOpenChange(false)} />}>Add stock</DialogTitle><DialogContent>{products.length ? <div className="stock-workflow"><SupplierChooser contacts={suppliers} products={products} value={supplier} onChange={setSupplier} onCreate={onCreateSupplier} /><ReceiptProductPicker products={products} supplier={supplier} onAdd={addProduct} onAddProduct={onAddProduct} /><section className="stock-receipt-panel"><div className="dialog-intro"><Text>Stock details</Text><span>Enter cartons and pieces received. Items are calculated from the product packaging.</span></div><div className="stock-receipt-lines">{lines.length ? lines.map((line) => <StockLine key={line.id} line={line} onChange={(key, value) => updateLine(line.id, key, value)} onRemove={() => setLines((current) => current.filter((item) => item.id !== line.id))} />) : <div className="transaction-empty-state compact"><Box24Regular /><strong>No products selected</strong><Text>Choose a supplier and tap one or more products.</Text></div>}</div><Field label="Payment"><Dropdown value={status === "Due" ? "Pay later" : "Paid now"} selectedOptions={[status]} onOptionSelect={(_, data) => setStatus(data.optionValue)}><Option value="Due">Pay later</Option><Option value="Paid">Paid now</Option></Dropdown></Field><div className="cart-total"><span>Stock receipt total</span><strong>{money(total)}</strong></div></section></div> : <div className="transaction-empty-state"><Box24Regular /><strong>Add a product first</strong><Text>Products need packaging and rates before stock can be received.</Text>{onAddProduct ? <Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button> : null}</div>}</DialogContent><DialogActions><Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!canSubmit} onClick={submit}>Post stock receipt</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
 }

@@ -306,6 +306,27 @@ button { cursor: pointer; }
 .invoice-dialog.invoice-dialog { width: min(840px, calc(100vw - 32px)); max-width: min(840px, calc(100vw - 32px)); }
 .confirm-dialog.confirm-dialog { width: min(470px, calc(100vw - 32px)); max-width: min(470px, calc(100vw - 32px)); }
 
+/* Entry routes use the existing accessible Fluent dialog primitives, but the
+   route itself behaves like a focused page: no cramped floating card, no
+   competing dashboard behind the form, and one predictable scroll region. */
+.route-form-dialog.route-form-dialog {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+}
+.route-form-dialog .fui-DialogTitle,
+.route-form-dialog .fui-DialogContent,
+.route-form-dialog .fui-DialogActions { padding-inline: clamp(20px, 7vw, 96px); }
+.route-form-dialog .fui-DialogContent { width: min(1180px, 100%); margin-inline: auto; }
+.route-form-dialog .fui-DialogTitle { width: min(1180px, 100%); margin-inline: auto; }
+.route-form-dialog .fui-DialogActions { width: 100%; }
+.route-page-shell .sidebar,
+.route-page-shell .workspace,
+.route-page-shell .mobile-bar,
+.route-page-shell .mobile-nav { visibility: hidden; }
+
 /* The body is Fluent's grid (title / content / actions). Padding moves onto the
    parts so the footer can sit flush against the surface edge. */
 .fui-DialogSurface .fui-DialogBody { flex: 1 1 auto; max-height: none; min-height: 0; row-gap: 0; }

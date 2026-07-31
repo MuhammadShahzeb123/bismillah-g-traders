@@ -371,7 +371,10 @@ button { cursor: pointer; }
 .package-pricing-heading .fui-Text:last-child, .package-pricing-note { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 .package-pricing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 0; }
 .package-pricing-note { display: block; padding-top: 1px; }
-.product-supplier-field { margin-top: 16px; }
+.product-supplier-field { display: grid; gap: 13px; margin: 0 0 18px; padding: 15px; border: 1px solid #c9ddd6; border-radius: 14px; background: #f4f9f7; }
+.product-supplier-heading { display: grid; gap: 3px; }
+.product-supplier-heading .fui-Text:first-child { color: var(--teal-deep); font-size: 13px; }
+.product-supplier-heading .fui-Text:last-child { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 
 .details-toggle { display: flex; align-items: center; gap: 9px; width: 100%; min-height: var(--tap); margin-top: 18px; padding: 11px 14px; color: var(--teal-deep); border: 1px dashed #b6d0c8; border-radius: 12px; background: #f2f8f6; font-size: 13px; font-weight: 650; text-align: left; transition: background .18s, border-color .18s; }
 .details-toggle:hover { background: var(--teal-soft); border-color: var(--teal); }

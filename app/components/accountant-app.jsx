@@ -854,7 +854,7 @@ function SettingsView({ cloudReady, canManage = true, canEditBusiness = true, bu
   </>;
 }
 
-function QuickPartyPicker({ label, type, contacts, value, onChange, onCreate, emptyLabel }) {
+function QuickPartyPicker({ label, type, contacts, value, onChange, onCreate, emptyLabel, placeholder, required = false, validationState = "none", validationMessage }) {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const create = () => {
@@ -869,9 +869,9 @@ function QuickPartyPicker({ label, type, contacts, value, onChange, onCreate, em
 
   return <div className="party-picker">
     <div className="field-with-action">
-      <Field label={label}>
+      <Field label={label} required={required} validationState={validationState} validationMessage={validationMessage}>
         <Dropdown
-          placeholder={`Select ${label.toLowerCase()}`}
+          placeholder={placeholder || `Select ${label.toLowerCase()}`}
           value={value}
           selectedOptions={value ? [value] : []}
           onOptionSelect={(_, data) => onChange(data.optionValue)}
@@ -1164,7 +1164,8 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
       stock: String(stockCartons(normalized)),
       reorder: String(stockCartons({ ...normalized, stock: normalized.reorder })),
       supplier: normalized.supplier || defaultSupplier,
-    } : { ...emptyProductForm, supplier: defaultSupplier });
+    } : { ...emptyProductForm, supplier: defaultSupplier === "Not assigned" ? "" : defaultSupplier });
+    setAttempted(false);
   }, [defaultSupplier, open, product]);
   // Editing means reviewing every detail, so optional inventory fields start open there.
   const [showDetails, setShowDetails] = useState(false);
@@ -1176,7 +1177,9 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
   const validOptionalWhole = (value) => value === "" || (Number.isInteger(Number(value)) && Number(value) >= 0);
   const validOptionalMoney = (value) => value === "" || (Number.isFinite(Number(value)) && Number(value) >= 0);
   const cartonCoversOnePiece = validPrice(form.cartonPrice) && validPrice(form.piecePrice) && Number(form.cartonPrice) >= Number(form.piecePrice);
+  const hasSelectedSupplier = Boolean(form.supplier.trim() && form.supplier !== "Not assigned");
   const canSave = Boolean(form.name.trim())
+    && (isEditing || hasSelectedSupplier)
     && validPackageSize(form.piecesPerCarton)
     && validPackageSize(form.itemsPerPiece)
     && validPrice(form.cartonPrice)
@@ -1224,11 +1227,31 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
             <Text className="dialog-helper">
               {isEditing
                 ? "Update the packaged stock count and product details. Inventory calculations handle the pieces inside each carton automatically."
-                : "Start with cartons. Add the package sizes once, then use cartons and pieces everywhere else."}
+                : "Start by choosing the supplier. Then add the product name and packaging so it appears in the right place in your inventory tree."}
             </Text>
 
+            <section className="product-supplier-field" aria-labelledby="product-supplier-step-title">
+              <div className="product-supplier-heading">
+                <Text id="product-supplier-step-title" weight="semibold">{isEditing ? "Supplier" : "1. Select a supplier"}</Text>
+                {!isEditing ? <Text>Which supplier do you want to select? You can add a new supplier here if needed.</Text> : null}
+              </div>
+              <QuickPartyPicker
+                label={isEditing ? "Supplier" : "Which supplier do you want to select?"}
+                type="Supplier"
+                contacts={suppliers}
+                value={form.supplier}
+                onChange={(value) => change("supplier", value)}
+                onCreate={onCreateSupplier}
+                emptyLabel={isEditing ? "Not assigned" : undefined}
+                placeholder="Choose a supplier"
+                required={!isEditing}
+                validationState={attempted && !isEditing && !hasSelectedSupplier ? "error" : "none"}
+                validationMessage={attempted && !isEditing && !hasSelectedSupplier ? "Select a supplier before saving this product." : undefined}
+              />
+            </section>
+
             <div className="form-grid">
-              <Field className="full-field" label="Product name" required validationState={attempted && !form.name.trim() ? "error" : "none"} validationMessage={attempted && !form.name.trim() ? "Enter a product name." : undefined}>
+              <Field className="full-field" label={isEditing ? "Product name" : "2. Add the product name"} required validationState={attempted && !form.name.trim() ? "error" : "none"} validationMessage={attempted && !form.name.trim() ? "Enter a product name." : undefined}>
                 <Input autoFocus value={form.name} maxLength={100} onChange={(_, data) => change("name", data.value)} placeholder="e.g. Basmati Rice" />
               </Field>
               <Field className="full-field" label={isEditing ? "Stock on hand (cartons)" : "Opening stock (cartons)"} hint="Enter a whole number of cartons currently in the store." validationState={attempted && !validOptionalWhole(form.stock) ? "error" : "none"} validationMessage={attempted && !validOptionalWhole(form.stock) ? "Use a whole number of cartons, zero or higher." : undefined}>
@@ -1254,10 +1277,6 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
               </div>
               <Text className="package-pricing-note">1 carton = {wholeNumber(form.piecesPerCarton)} pieces · 1 piece = {wholeNumber(form.itemsPerPiece)} individual item{wholeNumber(form.itemsPerPiece) === 1 ? "" : "s"}.</Text>
             </section>
-
-            <div className="product-supplier-field">
-              <QuickPartyPicker label="Supplier" type="Supplier" contacts={suppliers} value={form.supplier} onChange={(value) => change("supplier", value)} onCreate={onCreateSupplier} emptyLabel="Not assigned" />
-            </div>
 
             <button type="button" className={showDetails ? "details-toggle open" : "details-toggle"} onClick={() => setShowDetails((current) => !current)} aria-expanded={showDetails}>
               <ChevronDown16Regular />

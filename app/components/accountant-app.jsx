@@ -57,6 +57,7 @@ import { isSupabaseConfigured, supabase } from "@/lib/supabase-client";
 import { downloadInvoicePdf, invoiceLines, printInvoice } from "@/app/lib/invoice-document";
 import { useAppPasscode } from "@/app/components/app-passcode-lock";
 import AddStockDialog from "@/app/components/add-stock-dialog";
+import InventoryWorkspace from "@/app/components/inventory-workspace";
 import { EnhancedSaleDialog, EnhancedSaleEditDialog } from "@/app/components/sales-invoice-dialogs";
 import {
   calculateSaleLine,
@@ -240,6 +241,7 @@ function normalizeProduct(product) {
     ...product,
     unit: product?.unit || "items",
     stock: Math.max(0, Number(product?.stock) || 0),
+    damagedStock: Math.max(0, Number(product?.damagedStock) || 0),
     reorder: Math.max(0, Number(product?.reorder) || 0),
     price: itemPrice,
     itemPrice,
@@ -1594,6 +1596,7 @@ function AccountantApp() {
   const [sellerName, setSellerName] = useState("Store staff");
   const [products, setProducts] = useState(initialProducts);
   const [sales, setSales] = useState(initialSales);
+  const [inventoryEvents, setInventoryEvents] = useState([]);
   const [purchases, setPurchases] = useState(initialPurchases);
   const [journals, setJournals] = useState(initialJournals);
   const [contacts, setContacts] = useState(initialContacts);
@@ -1761,7 +1764,7 @@ function AccountantApp() {
     if (supabase) return undefined;
     const stored = window.localStorage.getItem("bgt-books-v2");
     if (stored) {
-      try { const data = JSON.parse(stored); setBusiness(data.business || "Bismillah G. Traders"); setProducts((data.products || initialProducts).map(normalizeProduct)); setSales(data.sales || initialSales); setPurchases(data.purchases || initialPurchases); setJournals(data.journals || initialJournals); setContacts(data.contacts || initialContacts); } catch { /* Ignore stale local data and keep the empty workspace. */ }
+      try { const data = JSON.parse(stored); setBusiness(data.business || "Bismillah G. Traders"); setProducts((data.products || initialProducts).map(normalizeProduct)); setSales(data.sales || initialSales); setInventoryEvents(data.inventoryEvents || []); setPurchases(data.purchases || initialPurchases); setJournals(data.journals || initialJournals); setContacts(data.contacts || initialContacts); } catch { /* Ignore stale local data and keep the empty workspace. */ }
     }
     setHydrated(true);
   }, []);
@@ -1800,9 +1803,17 @@ function AccountantApp() {
         if (snapshot?.payload?.products) {
           setProducts(snapshot.payload.products.map(normalizeProduct));
           setSales(snapshot.payload.sales || []);
+          setInventoryEvents(snapshot.payload.inventoryEvents || []);
           setPurchases(snapshot.payload.purchases || []);
           setJournals(snapshot.payload.journals || []);
           setContacts(snapshot.payload.contacts || initialContacts);
+        }
+        const { data: savedInventoryEvents } = await supabase.from("inventory_events").select("*").eq("business_id", activeBusiness.id).order("occurred_at", { ascending: false });
+        if (!cancelled && Array.isArray(savedInventoryEvents)) {
+          const snapshotEvents = snapshot?.payload?.inventoryEvents || [];
+          const mergedEvents = new Map(snapshotEvents.map((event) => [event.id, event]));
+          savedInventoryEvents.forEach((event) => mergedEvents.set(event.id, event));
+          setInventoryEvents([...mergedEvents.values()]);
         }
       } else if (resolvedRole === "salesperson") {
         const { data: catalog, error: catalogError } = await supabase.rpc("get_sales_catalog", { target_business_id: activeBusiness.id });
@@ -1821,20 +1832,20 @@ function AccountantApp() {
   }, []);
 
   useEffect(() => {
-    if (hydrated && !supabase) window.localStorage.setItem("bgt-books-v2", JSON.stringify({ business, products, sales, purchases, journals, contacts }));
-  }, [business, contacts, hydrated, journals, products, purchases, sales]);
+    if (hydrated && !supabase) window.localStorage.setItem("bgt-books-v2", JSON.stringify({ business, products, sales, inventoryEvents, purchases, journals, contacts }));
+  }, [business, contacts, hydrated, inventoryEvents, journals, products, purchases, sales]);
 
   useEffect(() => {
     if (!supabase || !cloudBusinessId || !cloudReady || !isManagerRole(memberRole)) return undefined;
     const timeout = window.setTimeout(() => {
       supabase.from("business_snapshots").upsert({
         business_id: cloudBusinessId,
-        payload: { products, sales, purchases, journals, contacts },
+        payload: { products, sales, inventoryEvents, purchases, journals, contacts },
         updated_at: new Date().toISOString(),
       }).then(({ error }) => { if (error) setNotice("Cloud sync paused. Your local copy is still safe in this browser."); });
     }, 450);
     return () => window.clearTimeout(timeout);
-  }, [cloudBusinessId, cloudReady, memberRole, products, sales, purchases, journals, contacts]);
+  }, [cloudBusinessId, cloudReady, inventoryEvents, memberRole, products, sales, purchases, journals, contacts]);
 
   useEffect(() => { if (!notice) return undefined; const timeout = window.setTimeout(() => setNotice(""), 3600); return () => window.clearTimeout(timeout); }, [notice]);
 
@@ -1952,7 +1963,7 @@ function AccountantApp() {
     closeActiveDialog();
   };
   const saveProduct = (product) => {
-    const normalizedProduct = normalizeProduct(product);
+    const normalizedProduct = normalizeProduct(selectedProduct ? { ...selectedProduct, ...product } : product);
     if (!selectedProduct) {
       setProducts((current) => [normalizedProduct, ...current]);
       setNotice(`${normalizedProduct.name} added to inventory.`);
@@ -2099,6 +2110,109 @@ function AccountantApp() {
     setSelectedInvoice(invoice);
     replaceDialogRoute("invoice", invoice.id);
     setNotice(`${id} posted. Inventory and ledger were updated.`);
+  };
+  const storeInventoryEvent = async ({ eventType, product, quantity, amount = 0, sourceSaleId = "", customer = "", note = "" }) => {
+    const localId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `inventory-event-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const quantityDelta = eventType === "sale" ? -quantity : eventType === "refund" ? quantity : 0;
+    const damagedQuantity = eventType === "damage_return" ? quantity : 0;
+    const localEvent = {
+      id: localId,
+      eventType,
+      productId: product.id,
+      quantity,
+      quantityDelta,
+      damagedQuantity,
+      amount,
+      sourceSaleId,
+      customerName: customer || null,
+      notes: note || null,
+      occurredAt: new Date().toISOString(),
+    };
+    setInventoryEvents((current) => [localEvent, ...current]);
+    if (!supabase || !cloudReady || !cloudBusinessId) return true;
+    const { data, error } = await supabase.from("inventory_events").insert({
+      business_id: cloudBusinessId,
+      product_id: product.id,
+      event_type: eventType,
+      quantity_delta: quantityDelta,
+      damaged_quantity_delta: damagedQuantity,
+      amount,
+      source_sale_id: sourceSaleId || null,
+      customer_name: customer || null,
+      notes: note || null,
+      metadata: { product_name: product.name, supplier: product.supplier || "Not assigned" },
+      occurred_at: localEvent.occurredAt,
+    }).select().single();
+    if (error) return false;
+    if (data) setInventoryEvents((current) => current.map((event) => event.id === localId ? data : event));
+    return true;
+  };
+  const recordInventoryTransaction = async ({ type, product, quantity, customer, sourceSale }) => {
+    const currentProduct = products.find((item) => item.id === product?.id);
+    const requestedQuantity = Math.max(0, Math.floor(Number(quantity) || 0));
+    if (!currentProduct || requestedQuantity < 1) {
+      setNotice("Choose a valid product and quantity.");
+      return false;
+    }
+    if (type === "sale") {
+      if (Number(currentProduct.stock) < requestedQuantity) {
+        setNotice("There is not enough stock for that sale.");
+        return false;
+      }
+      const id = nextReference("SAL", sales);
+      const createdAt = new Date();
+      const line = serializeSaleLine({ ...currentProduct, cartonQuantity: 0, pieceQuantity: 0, itemQuantity: requestedQuantity }, currentProduct);
+      const total = Number(line.lineTotal) || 0;
+      const invoice = {
+        id,
+        seller: sellerName,
+        customer: customer || "Walk-in customer",
+        items: [line],
+        amount: total,
+        subtotal: total,
+        status: "Paid",
+        method: "Cash",
+        time: nowTime(),
+        date: new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short" }).format(createdAt),
+        createdAt: createdAt.toISOString(),
+      };
+      setSales((current) => [invoice, ...current]);
+      setProducts((current) => current.map((item) => item.id === currentProduct.id ? { ...item, stock: Math.max(0, Number(item.stock) - requestedQuantity) } : item));
+      setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Sales invoice ${id} recorded from the inventory workspace`, debit: total, credit: total, state: "Posted" }, ...current]);
+      const audited = await storeInventoryEvent({ eventType: "sale", product: currentProduct, quantity: requestedQuantity, amount: total, customer: invoice.customer, sourceSaleId: id, note: "Sale recorded from inventory workspace" });
+      setNotice(audited ? `${id} recorded. Stock and supplier analytics are updated.` : `${id} recorded. The local workspace updated, but the cloud audit entry needs to sync.`);
+      return true;
+    }
+
+    if (!sourceSale) {
+      setNotice("Choose the original sale before processing a return.");
+      return false;
+    }
+    const sourceLine = (sourceSale.items || []).find((line) => (line.productId || line.id) === currentProduct.id);
+    const soldQuantity = sourceLine ? itemQuantityForLine(sourceLine, currentProduct) : 0;
+    const previouslyReturned = inventoryEvents.filter((event) => (event.productId || event.product_id) === currentProduct.id && (event.sourceSaleId || event.source_sale_id) === sourceSale.id && ["refund", "damage_return"].includes(event.eventType || event.event_type)).reduce((sum, event) => {
+      const localQuantity = event.quantity;
+      const stockQuantity = Math.abs(Number(event.quantity_delta) || 0);
+      const damagedQuantity = Math.abs(Number(event.damagedQuantity ?? event.damaged_quantity_delta) || 0);
+      return sum + (localQuantity === undefined || localQuantity === null ? stockQuantity || damagedQuantity : Math.abs(Number(localQuantity) || 0));
+    }, 0);
+    if (!sourceLine || requestedQuantity > soldQuantity - previouslyReturned) {
+      setNotice("That return quantity is higher than the quantity remaining on the sale.");
+      return false;
+    }
+    const refundAmount = Math.round(((Number(sourceLine.lineTotal) || 0) / Math.max(1, soldQuantity) * requestedQuantity + Number.EPSILON) * 100) / 100;
+    const returnCustomer = sourceSale.customer || "Walk-in customer";
+    if (type === "refund") {
+      setProducts((current) => current.map((item) => item.id === currentProduct.id ? { ...item, stock: Number(item.stock) + requestedQuantity } : item));
+    } else {
+      setProducts((current) => current.map((item) => item.id === currentProduct.id ? { ...item, damagedStock: Number(item.damagedStock || 0) + requestedQuantity } : item));
+    }
+    if (sourceSale.status === "Due") adjustContactBalances([{ name: returnCustomer, amount: -refundAmount }]);
+    const outcome = type === "refund" ? "Customer return to stock" : "Damaged customer return";
+    setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `${outcome} for ${currentProduct.name} from ${sourceSale.id}`, debit: refundAmount, credit: refundAmount, state: "Posted" }, ...current]);
+    const audited = await storeInventoryEvent({ eventType: type, product: currentProduct, quantity: requestedQuantity, amount: refundAmount, sourceSaleId: sourceSale.id, customer: returnCustomer, note: outcome });
+    setNotice(audited ? `${outcome} recorded. Inventory and analytics are updated.` : `${outcome} recorded locally. The cloud audit entry needs to sync.`);
+    return true;
   };
   const postSalespersonSale = async ({ cart, customer, method }) => {
     if (!supabase || !cloudBusinessId) {
@@ -2332,6 +2446,51 @@ function AccountantApp() {
   }, [productReturnTo, route.dialog]);
 
   if (!clientReady || (supabase && !hydrated)) return <main className="auth-loading"><span></span><span></span><span></span></main>;
+
+  const workspaceCanManage = isManagerRole(memberRole);
+  const workspaceSales = [...sales, ...teamInvoices.map(teamInvoiceToSale).filter((invoice) => !sales.some((sale) => sale.id === invoice.id))];
+  const recordWorkspaceTransaction = async (transaction) => {
+    if (memberRole === "salesperson") {
+      if (transaction.type !== "sale") {
+        setNotice("Only a manager can process refunds or damaged returns.");
+        return false;
+      }
+      const product = products.find((item) => item.id === transaction.product.id);
+      if (!product || Number(product.stock) < transaction.quantity) {
+        setNotice("There is not enough stock for that sale.");
+        return false;
+      }
+      return postSalespersonSale({
+        cart: [{ ...product, cartonQuantity: 0, pieceQuantity: 0, itemQuantity: transaction.quantity }],
+        customer: transaction.customer || "Walk-in customer",
+        method: "Cash",
+      });
+    }
+    if (!workspaceCanManage) {
+      setNotice("Your account does not have permission to change inventory.");
+      return false;
+    }
+    return recordInventoryTransaction(transaction);
+  };
+
+  return <>
+    <InventoryWorkspace
+      business={business}
+      products={products}
+      sales={workspaceSales}
+      inventoryEvents={inventoryEvents}
+      onRecordTransaction={recordWorkspaceTransaction}
+      onReceiveStock={workspaceCanManage ? openStockDialog : undefined}
+      onAddProduct={workspaceCanManage ? () => openProduct() : undefined}
+      onEditProduct={workspaceCanManage ? editProduct : undefined}
+      canManage={workspaceCanManage}
+    />
+    {workspaceCanManage ? <>
+      <ProductDialog open={productOpen} product={selectedProduct} defaultSupplier={suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || "Not assigned"} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
+      <AddStockDialog open={purchaseOpen} defaultSupplier="" onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
+    </> : null}
+    {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
+  </>;
 
   const content = {
     overview: <Dashboard sales={sales} teamSales={teamInvoices.map(teamInvoiceToSale)} products={products} contacts={contacts} onSell={openSaleDialog} onAddStock={openStockDialog} onAddProduct={() => openProduct()} onAddExpense={openExpenseDialog} setView={navigateToView} />,

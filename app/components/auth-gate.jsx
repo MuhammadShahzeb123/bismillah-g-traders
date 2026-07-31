@@ -6,17 +6,26 @@ import { Building24Regular, CheckmarkCircle20Filled } from "@fluentui/react-icon
 import { isSupabaseConfigured, supabase } from "@/lib/supabase-client";
 
 export default function AuthGate({ children }) {
-  const [ready, setReady] = useState(!isSupabaseConfigured);
+  // Render the sign-in route immediately. Supabase's browser-storage probe can
+  // be delayed by extensions or privacy settings; it must not blank the app.
+  const [ready, setReady] = useState(true);
   const [session, setSession] = useState(null);
 
   useEffect(() => {
     if (!supabase) return undefined;
+    let mounted = true;
     supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
       setSession(data.session);
       setReady(true);
+    }).catch(() => {
+      if (mounted) setReady(true);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_, nextSession) => setSession(nextSession));
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   if (!ready) return <div className="auth-loading"><span></span><span></span><span></span></div>;

@@ -2274,15 +2274,17 @@ function AccountantApp() {
     const receivedItems = receiptLines.reduce((sum, line) => sum + line.quantityInItems, 0);
     const receiptTotal = Math.round((Number(total) + Number.EPSILON) * 100) / 100;
     const createdAt = new Date();
-    setPurchases((current) => [{ id, supplier, product: receiptLines.map((line) => line.name).join(", "), unit: receiptLines.length === 1 ? receiptLines[0].unit : `${receiptLines.length} products`, quantity: receivedItems, quantityInItems: receivedItems, amount: receiptTotal, status, date: new Intl.DateTimeFormat("en-PK", { dateStyle: "medium" }).format(createdAt), createdAt: createdAt.toISOString(), lines: receiptLines }, ...current]);
-    if (status === "Due") adjustContactBalances([{ name: supplier, amount: -receiptTotal }]);
+    const receiptSuppliers = Array.from(new Set(receiptLines.map((line) => line.supplier || supplier || "Unassigned")));
+    const receiptSupplier = receiptSuppliers.length === 1 ? receiptSuppliers[0] : "Multiple suppliers";
+    setPurchases((current) => [{ id, supplier: receiptSupplier, product: receiptLines.map((line) => line.name).join(", "), unit: receiptLines.length === 1 ? receiptLines[0].unit : `${receiptLines.length} products`, quantity: receivedItems, quantityInItems: receivedItems, amount: receiptTotal, status, date: new Intl.DateTimeFormat("en-PK", { dateStyle: "medium" }).format(createdAt), createdAt: createdAt.toISOString(), lines: receiptLines }, ...current]);
+    if (status === "Due") adjustContactBalances(receiptSuppliers.map((supplierName) => ({ name: supplierName, amount: -receiptLines.filter((line) => (line.supplier || supplier || "Unassigned") === supplierName).reduce((sum, line) => sum + line.total, 0) })));
     setProducts((current) => current.map((product) => {
       const line = receiptLines.find((entry) => entry.id === product.id);
       if (!line) return product;
       const currentStock = Math.max(0, Number(product.stock) || 0);
       const nextStock = currentStock + line.quantityInItems;
       const averageCost = nextStock ? ((currentStock * unitCost(product)) + line.total) / nextStock : line.total / Math.max(line.quantityInItems, 1);
-      return { ...product, supplier, stock: nextStock, cost: Math.round(averageCost * 10000) / 10000 };
+      return { ...product, supplier: line.supplier || supplier || product.supplier, stock: nextStock, cost: Math.round(averageCost * 10000) / 10000 };
     }));
     const detail = receiptLines.map((line) => `${line.name}: ${line.unit}`).join("; ");
     setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Stock receipt ${id} / ${detail} / inventory ${money(receiptTotal)}`, debit: receiptTotal, credit: receiptTotal, state: "Posted" }, ...current]);
@@ -2484,15 +2486,22 @@ function AccountantApp() {
       sales={workspaceSales}
       inventoryEvents={inventoryEvents}
       onRecordTransaction={recordWorkspaceTransaction}
+      onOpenSale={openSaleDialog}
       onReceiveStock={workspaceCanManage ? openStockDialog : undefined}
       onAddProduct={workspaceCanManage ? () => openProduct() : undefined}
       onEditProduct={workspaceCanManage ? editProduct : undefined}
+      teamMembers={teamMembers}
+      cloudReady={cloudReady}
+      teamLoading={teamLoading}
+      onInviteSalesperson={workspaceCanManage ? inviteSalesperson : undefined}
+      onRefreshSalespeople={workspaceCanManage ? refreshSalesTeam : undefined}
       canManage={workspaceCanManage}
     />
     {workspaceCanManage ? <>
       <ProductDialog open={productOpen} product={selectedProduct} defaultSupplier={suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || "Not assigned"} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
       <AddStockDialog open={purchaseOpen} defaultSupplier={stockReceiptProduct?.supplier || ""} defaultProduct={stockReceiptProduct} onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
     </> : null}
+    <EnhancedSaleDialog open={saleOpen} onOpenChange={changeSaleDialog} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={workspaceCanManage ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
     {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
   </>;
 

@@ -43,6 +43,7 @@ import {
   Eye20Regular,
   Home24Regular,
   Money24Regular,
+  Navigation24Regular,
   People24Regular,
   PersonAdd24Regular,
   Print20Regular,
@@ -56,6 +57,7 @@ import { isSupabaseConfigured, supabase } from "@/lib/supabase-client";
 import { downloadInvoicePdf, invoiceLines, printInvoice } from "@/app/lib/invoice-document";
 import { useAppPasscode } from "@/app/components/app-passcode-lock";
 import AddStockDialog from "@/app/components/add-stock-dialog";
+import InventoryWorkspace from "@/app/components/inventory-workspace";
 import { EnhancedSaleDialog, EnhancedSaleEditDialog } from "@/app/components/sales-invoice-dialogs";
 import {
   calculateSaleLine,
@@ -95,7 +97,6 @@ const emptyProductForm = {
 const saleUnitOptions = [
   ["carton", "Carton"],
   ["piece", "Piece"],
-  ["item", "Item"],
 ];
 
 const paymentOptions = [
@@ -114,32 +115,79 @@ const nav = [
   { id: "sales", label: "Sales", icon: Receipt24Regular },
   { id: "purchases", label: "Purchases", icon: Cart24Regular },
   { id: "inventory", label: "Inventory", icon: Box24Regular },
+];
+
+const moreNav = [
   { id: "contacts", label: "Contacts", icon: People24Regular },
   { id: "suppliers", label: "Suppliers", icon: Building24Regular },
   { id: "accounting", label: "Accounting", icon: Wallet24Regular },
   { id: "reports", label: "Reports", icon: ChartMultiple24Regular },
   { id: "sales-team", label: "Sales team", icon: People24Regular },
+  { id: "settings", label: "Settings", icon: Settings24Regular },
 ];
 
-const appViews = new Set([...nav.map((item) => item.id), "settings"]);
+const appViews = new Set([...nav.map((item) => item.id), ...moreNav.map((item) => item.id)]);
 
 function readAppRoute() {
-  if (typeof window === "undefined") return { view: "overview", dialog: "", record: "", kind: "", type: "" };
+  if (typeof window === "undefined") return { view: "overview", dialog: "", record: "", kind: "", type: "", supplierId: "", page: false, invalidPath: "" };
+  const path = window.location.pathname.replace(/\/$/, "") || "/";
+  const parts = path.split("/").filter(Boolean).map((part) => decodeURIComponent(part));
   const params = new URLSearchParams(window.location.search);
   const requestedView = params.get("view");
-  return {
+  const legacy = {
     view: appViews.has(requestedView) ? requestedView : "overview",
     dialog: params.get("dialog") || "",
     record: params.get("record") || "",
     kind: params.get("kind") || "",
     type: params.get("type") || "",
+    supplierId: params.get("supplierId") || "",
+    page: false,
+    invalidPath: "",
   };
+
+  if (!parts.length || (requestedView && appViews.has(requestedView))) return legacy;
+  if (parts[0] === "inventory" && parts[1] === "products") {
+    if (parts[2] === "new") return { view: "inventory", dialog: "product", record: "", kind: "", type: "new", supplierId: "", page: true };
+    if (parts[3] === "edit") return { view: "inventory", dialog: "product", record: parts[2], kind: "", type: "edit", supplierId: "", page: true };
+  }
+  if (parts[0] === "suppliers") {
+    if (parts[1] === "new") return { view: "suppliers", dialog: "contact", record: "", kind: "", type: "Supplier", supplierId: "", page: true };
+    if (parts[2] === "products" && parts[3] === "new") return { view: "suppliers", dialog: "product", record: "", kind: "", type: "new", supplierId: parts[1], page: true };
+    if (parts[2] === "edit") return { view: "suppliers", dialog: "contact", record: parts[1], kind: "", type: "edit", supplierId: "", page: true };
+  }
+  if (parts[0] === "contacts" && parts[1] === "new") return { view: "contacts", dialog: "contact", record: "", kind: "", type: "Customer", supplierId: "", page: true };
+  if (parts[0] === "contacts" && parts[2] === "edit") return { view: "contacts", dialog: "contact", record: parts[1], kind: "", type: "edit", supplierId: "", page: true };
+  if (parts[0] === "purchases" && parts[1] === "new") return { view: "purchases", dialog: "stock", record: "", kind: "", type: "new", supplierId: "", page: true };
+  if (parts[0] === "sales" && parts[1] === "new") return { view: "sales", dialog: "sale", record: "", kind: "", type: "new", supplierId: "", page: true };
+  if (parts[0] === "sales" && parts[2] === "edit") return { view: "sales", dialog: "sale-edit", record: parts[1], kind: "", type: "edit", supplierId: "", page: true };
+  if (parts[0] === "sales" && parts[1]) return { view: "sales", dialog: "invoice", record: parts[1], kind: "", type: "", supplierId: "", page: true };
+  if (parts[0] === "accounting" && parts[1] === "expenses" && parts[2] === "new") return { view: "accounting", dialog: "expense", record: "", kind: "", type: "new", supplierId: "", page: true };
+  if (parts[0] === "accounting" && parts[1] === "journal" && parts[2] === "new") return { view: "accounting", dialog: "journal", record: "", kind: "", type: "new", supplierId: "", page: true };
+  if (parts[0] === "sales-team" && parts[1] === "invite") return { view: "sales-team", dialog: "invite", record: "", kind: "", type: "new", supplierId: "", page: true };
+  if (parts.length === 1 && appViews.has(parts[0])) return { ...legacy, view: parts[0] };
+  return { ...legacy, view: "not-found", invalidPath: path };
 }
 
-function appRouteUrl({ view, dialog = "", record = "", kind = "", type = "" }) {
+function appRouteUrl({ view, dialog = "", record = "", kind = "", type = "", supplierId = "", invalidPath = "" }) {
+  if (view === "not-found" && invalidPath) return invalidPath;
+  const encode = (value) => encodeURIComponent(value);
+  if (dialog === "product") {
+    if (supplierId && type !== "edit") return `/suppliers/${encode(supplierId)}/products/new`;
+    return type === "edit" && record ? `/inventory/products/${encode(record)}/edit` : "/inventory/products/new";
+  }
+  if (dialog === "contact" && type !== "edit") return type === "Supplier" ? "/suppliers/new" : "/contacts/new";
+  if (dialog === "contact" && type === "edit" && record) return kind === "Supplier" || kind === "Both" ? `/suppliers/${encode(record)}/edit` : `/contacts/${encode(record)}/edit`;
+  if (dialog === "stock") return "/purchases/new";
+  if (dialog === "sale") return "/sales/new";
+  if (dialog === "sale-edit" && record) return `/sales/${encode(record)}/edit`;
+  if (dialog === "invoice" && record) return `/sales/${encode(record)}`;
+  if (dialog === "expense") return "/accounting/expenses/new";
+  if (dialog === "journal") return "/accounting/journal/new";
+  if (dialog === "invite") return "/sales-team/invite";
+
   const url = new URL(window.location.href);
-  url.searchParams.set("view", view);
-  ["dialog", "record", "kind", "type"].forEach((key) => url.searchParams.delete(key));
+  url.pathname = `/${view}`;
+  ["view", "dialog", "record", "kind", "type", "supplierId"].forEach((key) => url.searchParams.delete(key));
   if (dialog) url.searchParams.set("dialog", dialog);
   if (record) url.searchParams.set("record", record);
   if (kind) url.searchParams.set("kind", kind);
@@ -193,6 +241,7 @@ function normalizeProduct(product) {
     ...product,
     unit: product?.unit || "items",
     stock: Math.max(0, Number(product?.stock) || 0),
+    damagedStock: Math.max(0, Number(product?.damagedStock) || 0),
     reorder: Math.max(0, Number(product?.reorder) || 0),
     price: itemPrice,
     itemPrice,
@@ -207,7 +256,6 @@ function stockBreakdown(product) {
   const stock = Math.max(0, Math.floor(Number(product?.stock) || 0));
   const cartonSize = itemsPerSaleUnit(product, "carton");
   const pieceSize = itemsPerSaleUnit(product, "piece");
-  if (cartonSize === 1 && pieceSize === 1) return `${stock} ${saleUnitLabel("item", stock).toLowerCase()}`;
   const cartons = Math.floor(stock / cartonSize);
   const afterCartons = stock % cartonSize;
   const pieces = Math.floor(afterCartons / pieceSize);
@@ -215,8 +263,17 @@ function stockBreakdown(product) {
   const parts = [];
   if (cartons) parts.push(`${cartons} ${saleUnitLabel("carton", cartons).toLowerCase()}`);
   if (pieces) parts.push(`${pieces} ${saleUnitLabel("piece", pieces).toLowerCase()}`);
-  if (items || !parts.length) parts.push(`${items} ${saleUnitLabel("item", items).toLowerCase()}`);
+  // Item-level remnants can exist in older records, but new workflows never
+  // ask the user to enter them. Keep the remnant visible without making Item
+  // a selectable inventory unit again.
+  if (items) parts.push("partial piece");
+  if (!parts.length) parts.push("0 cartons");
   return parts.join(", ");
+}
+
+function stockCartons(product) {
+  const cartonSize = itemsPerSaleUnit(product, "carton");
+  return Math.floor(Math.max(0, Number(product?.stock) || 0) / Math.max(1, cartonSize));
 }
 
 function unitCost(product) {
@@ -264,7 +321,11 @@ function todayLabel() {
 }
 
 function nextReference(prefix, items) {
-  return `${prefix}-${String(items.length + 1).padStart(4, "0")}`;
+  const highest = items.reduce((max, item) => {
+    const match = String(item?.id || "").match(new RegExp(`^${prefix}-(\\d+)$`));
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return `${prefix}-${String(highest + 1).padStart(4, "0")}`;
 }
 
 function statusColor(status) {
@@ -281,7 +342,8 @@ function teamInvoiceToSale(invoice) {
   const occurredAt = invoice?.occurred_at || invoice?.created_at || new Date().toISOString();
   const payment = String(invoice?.payment_method || "cash").toLowerCase();
   const method = (paymentOptions.find(([value]) => value.toLowerCase() === payment) || ["Cash"])[0];
-  const status = String(invoice?.status || "paid").toLowerCase() === "due" ? "Due" : "Paid";
+  const rawStatus = String(invoice?.status || "paid").toLowerCase();
+  const status = rawStatus === "due" ? "Due" : rawStatus === "void" ? "Void" : "Paid";
   return {
     id: invoice?.invoice_number || invoice?.id || "Sales invoice",
     databaseId: invoice?.id,
@@ -312,6 +374,10 @@ function SectionTitle({ title, description, action }) {
   );
 }
 
+function EntryDialogTitle({ page, title, onClose, backLabel, closeLabel }) {
+  return <DialogTitle action={page ? <Button appearance="subtle" icon={<ArrowLeft24Regular />} aria-label={backLabel} onClick={onClose} /> : <Button appearance="subtle" icon={<Dismiss24Regular />} aria-label={closeLabel} onClick={onClose} />}>{title}</DialogTitle>;
+}
+
 function Metric({ label, value, detail, trend = "up", icon: Icon, accent = "teal" }) {
   return (
     <Card className={`metric metric-${accent}`}>
@@ -339,24 +405,24 @@ function RecordsTable({ rows, type = "sale", onOpenInvoice, onEditSale, onDelete
   }
 
   return (
-    <div className="table-shell">
-      <div className={`table-head table-grid ${hasInvoiceAction ? "has-invoice-action" : ""} ${hasSaleActions ? "has-sale-actions" : ""}`}>
-        <Text>Reference</Text><Text>{partyLabel}</Text><Text>{metaLabel}</Text><Text>Amount</Text><Text>Status</Text>
-        {hasInvoiceAction ? <Text>Invoice</Text> : null}
-        {hasSaleActions ? <Text>Actions</Text> : null}
+    <div className="table-shell" role="table" aria-label={`${type === "journal" ? "Journal" : type === "sale" ? "Sales" : "Purchase"} records`}>
+      <div className={`table-head table-grid ${hasInvoiceAction ? "has-invoice-action" : ""} ${hasSaleActions ? "has-sale-actions" : ""}`} role="row">
+        <Text role="columnheader">Reference</Text><Text role="columnheader">{partyLabel}</Text><Text role="columnheader">{metaLabel}</Text><Text role="columnheader">Amount</Text><Text role="columnheader">Status</Text>
+        {hasInvoiceAction ? <Text role="columnheader">Invoice</Text> : null}
+        {hasSaleActions ? <Text role="columnheader">Actions</Text> : null}
       </div>
-      <div className="table-body">
+      <div className="table-body" role="rowgroup">
         {rows.map((row) => (
-          <div className={`table-row table-grid ${hasInvoiceAction ? "has-invoice-action" : ""} ${hasSaleActions ? "has-sale-actions" : ""}`} key={row.id}>
-            <strong className="cell-ref">{row.id}</strong>
-            <Text className="cell-party">{type === "journal" ? row.memo : type === "sale" ? row.customer : row.supplier}</Text>
-            <Text className="cell-meta" data-label={metaLabel}>{type === "journal" ? row.date : type === "sale" ? row.method : row.date}</Text>
-            <strong className="cell-amount" data-label="Amount">{money(type === "journal" ? row.debit : row.amount)}</strong>
-            <Badge className="cell-status" appearance="tint" color={statusColor(type === "journal" ? row.state : row.status)}>{type === "journal" ? row.state : row.status}</Badge>
-            {hasInvoiceAction ? <Button className="cell-action" appearance="subtle" icon={<Eye20Regular />} onClick={() => onOpenInvoice(row)}>View invoice</Button> : null}
-            {hasSaleActions ? <div className="cell-sale-actions">
-              {onEditSale ? <Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditSale(row)}>Edit</Button> : null}
-              {onDeleteSale ? <Button className="delete-product-button" appearance="subtle" icon={<Delete20Regular />} onClick={() => onDeleteSale(row)}>Delete</Button> : null}
+          <div className={`table-row table-grid ${hasInvoiceAction ? "has-invoice-action" : ""} ${hasSaleActions ? "has-sale-actions" : ""}`} key={row.id} role="row">
+            <strong className="cell-ref" data-label="Reference" aria-label={`Reference: ${row.id}`} role="cell">{row.id}</strong>
+            <Text className="cell-party" data-label={partyLabel} aria-label={`${partyLabel}: ${type === "journal" ? row.memo : type === "sale" ? row.customer : row.supplier}`} role="cell">{type === "journal" ? row.memo : type === "sale" ? row.customer : row.supplier}</Text>
+            <Text className="cell-meta" data-label={metaLabel} aria-label={`${metaLabel}: ${type === "journal" ? row.date : type === "sale" ? row.method : row.date}`} role="cell">{type === "journal" ? row.date : type === "sale" ? row.method : row.date}</Text>
+            <strong className="cell-amount" data-label="Amount" aria-label={`Amount: ${money(type === "journal" ? row.debit : row.amount)}`} role="cell">{money(type === "journal" ? row.debit : row.amount)}</strong>
+            <Badge className="cell-status" data-label="Status" aria-label={`Status: ${type === "journal" ? row.state : row.status}`} appearance="tint" color={statusColor(type === "journal" ? row.state : row.status)} role="cell">{type === "journal" ? row.state : row.status}</Badge>
+            {hasInvoiceAction ? <div className="cell-action" role="cell"><Button appearance="subtle" icon={<Eye20Regular />} onClick={() => onOpenInvoice(row)}>View invoice</Button></div> : null}
+            {hasSaleActions ? <div className="cell-sale-actions" role="cell">
+              {row.status !== "Void" && onEditSale ? <Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditSale(row)}>Edit</Button> : null}
+              {row.status !== "Void" && onDeleteSale ? <Button className="delete-product-button" appearance="subtle" icon={<Delete20Regular />} onClick={() => onDeleteSale(row)}>Delete</Button> : null}
             </div> : null}
           </div>
         ))}
@@ -365,9 +431,29 @@ function RecordsTable({ rows, type = "sale", onOpenInvoice, onEditSale, onDelete
   );
 }
 
-function Dashboard({ sales, products, onSell, onAddStock, onAddProduct, onAddExpense, setView }) {
-  const todaySales = sales.reduce((sum, sale) => sum + sale.amount, 0);
-  const paidSales = sales.filter((sale) => sale.status === "Paid").reduce((sum, sale) => sum + sale.amount, 0);
+function Dashboard({ sales, teamSales = [], products, contacts, onSell, onAddStock, onAddProduct, onAddExpense, setView }) {
+  const activeSales = sales.filter((invoice) => invoice.status !== "Void");
+  const additionalTeamSales = teamSales.filter((invoice) => invoice.status !== "Void" && !activeSales.some((sale) => sale.id === invoice.id));
+  const allSales = [...activeSales, ...additionalTeamSales];
+  const todayKey = localDayKey(new Date());
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (6 - index));
+    return { key: localDayKey(date), label: new Intl.DateTimeFormat("en-PK", { weekday: "short" }).format(date) };
+  });
+  const dailySales = days.map((day) => ({
+    ...day,
+    amount: allSales.filter((sale) => localDayKey(sale.createdAt || sale.date) === day.key).reduce((sum, sale) => sum + (Number(sale.amount) || 0), 0),
+  }));
+  const todayRows = allSales.filter((sale) => localDayKey(sale.createdAt || sale.date) === todayKey);
+  const todaySales = todayRows.reduce((sum, sale) => sum + (Number(sale.amount) || 0), 0);
+  const cashReceived = todayRows.filter((sale) => sale.status === "Paid" && sale.method === "Cash").reduce((sum, sale) => sum + (Number(sale.amount) || 0), 0);
+  const customerReceivables = contacts.filter((contact) => contact.type === "Customer" || contact.type === "Both").reduce((sum, contact) => sum + Math.max(0, Number(contact.balance) || 0), 0)
+    + additionalTeamSales.filter((sale) => sale.status === "Due").reduce((sum, sale) => sum + (Number(sale.amount) || 0), 0);
+  const supplierPayables = contacts.filter((contact) => contact.type === "Supplier" || contact.type === "Both").reduce((sum, contact) => sum + Math.max(0, -(Number(contact.balance) || 0)), 0);
+  const weekSales = dailySales.reduce((sum, day) => sum + day.amount, 0);
+  const chartMaximum = Math.max(...dailySales.map((day) => day.amount), 1);
   const lowStock = products.filter((product) => product.stock <= product.reorder);
 
   return (
@@ -379,24 +465,24 @@ function Dashboard({ sales, products, onSell, onAddStock, onAddProduct, onAddExp
       />
 
       <div className="metrics-grid">
-        <Metric label="Today's sales" value={money(todaySales)} detail={`${sales.length} invoice${sales.length === 1 ? "" : "s"}`} icon={Receipt24Regular} />
-        <Metric label="Cash received" value={money(paidSales)} detail={`${sales.filter((sale) => sale.status === "Paid").length} paid`} icon={Money24Regular} accent="blue" />
-        <Metric label="Customers owe" value={money(0)} detail="No entries yet" trend="down" icon={People24Regular} accent="amber" />
-        <Metric label="Supplier dues" value={money(0)} detail="No entries yet" trend="down" icon={Cart24Regular} accent="rose" />
+        <Metric label="Today's sales" value={money(todaySales)} detail={`${todayRows.length} invoice${todayRows.length === 1 ? "" : "s"} today`} icon={Receipt24Regular} />
+        <Metric label="Cash received today" value={money(cashReceived)} detail={`${todayRows.filter((sale) => sale.status === "Paid" && sale.method === "Cash").length} cash payment${todayRows.filter((sale) => sale.status === "Paid" && sale.method === "Cash").length === 1 ? "" : "s"}`} icon={Money24Regular} accent="blue" />
+        <Metric label="Customers owe" value={money(customerReceivables)} detail={customerReceivables ? "Open receivables" : "Nothing outstanding"} trend="down" icon={People24Regular} accent="amber" />
+        <Metric label="You owe suppliers" value={money(supplierPayables)} detail={supplierPayables ? "Open payables" : "Nothing outstanding"} trend="down" icon={Cart24Regular} accent="rose" />
       </div>
 
       <div className="dashboard-grid">
         <Card className="revenue-card">
-          <CardHeader header={<Text weight="semibold" size={500}>Sales this week</Text>} action={<Button appearance="subtle" size="small" onClick={() => setView("reports")}>View report</Button>} />
-          <div className="revenue-total"><strong>{money(todaySales)}</strong><span>{sales.length ? <><ArrowTrending24Regular /> {sales.length} recorded sale{sales.length === 1 ? "" : "s"}</> : "No entries yet"}</span></div>
-          {sales.length ? <><div className="chart" aria-label="Sales activity chart">
-            {sales.slice(0, 7).map((sale, index) => <span style={{ height: `${Math.max(18, Math.min(100, sale.amount / Math.max(todaySales, 1) * 100))}%` }} key={sale.id}><i /></span>)}
-          </div><div className="chart-labels">{sales.slice(0, 7).map((sale) => <span key={sale.id}>{sale.time || "Sale"}</span>)}</div></> : <EmptyState icon={Receipt24Regular} title="No sales recorded" description="Post a sale to start this view." />}
+          <CardHeader header={<Text weight="semibold" size={500}>Sales in the last 7 days</Text>} action={<Button appearance="subtle" size="small" onClick={() => setView("reports")}>Review reports</Button>} />
+          <div className="revenue-total"><strong>{money(weekSales)}</strong><span>{weekSales ? <><ArrowTrending24Regular /> {allSales.filter((sale) => days.some((day) => localDayKey(sale.createdAt || sale.date) === day.key)).length} recorded sale{allSales.filter((sale) => days.some((day) => localDayKey(sale.createdAt || sale.date) === day.key)).length === 1 ? "" : "s"}</> : "No entries in this period"}</span></div>
+          {weekSales ? <><div className="chart" aria-label="Sales activity for the last seven days">
+            {dailySales.map((day) => <span style={{ height: `${Math.max(8, Math.round(day.amount / chartMaximum * 100))}%` }} key={day.key} title={`${day.label}: ${money(day.amount)}`} aria-label={`${day.label}: ${money(day.amount)}`}><i /></span>)}
+          </div><div className="chart-labels">{dailySales.map((day) => <span key={day.key}>{day.label}</span>)}</div></> : <EmptyState icon={Receipt24Regular} title="No sales recorded" description="Post a sale to start this view." />}
         </Card>
 
         <Card className="action-card">
           <Text className="card-kicker">Quick entry</Text>
-          <h2>Keep your books current.</h2>
+          <h2>Keep your records current.</h2>
           <Text>Every entry records the stock and financial impact together.</Text>
           <div className="quick-actions">
             <Button icon={<Receipt24Regular />} onClick={onSell}>Record sale</Button>
@@ -435,7 +521,7 @@ function SalesView({ sales, onSell, onOpenInvoice, onEditSale, onDeleteSale, per
   const [filter, setFilter] = useState("all");
   const visibleSales = useMemo(() => {
     if (filter === "paid") return sales.filter((sale) => sale.status === "Paid");
-    if (filter === "due") return sales.filter((sale) => sale.status !== "Paid");
+    if (filter === "due") return sales.filter((sale) => sale.status === "Due");
     return sales;
   }, [filter, sales]);
   const emptyCopy = {
@@ -473,8 +559,8 @@ function InventoryView({ products, onAddStock, onAddProduct, onEditProduct, onDe
     return products.filter((product) => [product.name, product.sku, product.supplier].some((value) => String(value || "").toLowerCase().includes(cleanQuery)));
   }, [products, query]);
   return <>
-    <SectionTitle title="Inventory" description="Stock is kept in individual items and shown as cartons, pieces, and items when needed." action={<div className="title-actions"><Button appearance="secondary" icon={<Box24Regular />} onClick={onAddStock}>Add stock</Button><Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button></div>} />
-    <div className="inventory-summary"><Metric label="Stock value" value={money(stockValue)} detail="Items × average cost" icon={Box24Regular} /><Metric label="Low stock items" value={String(products.filter((product) => product.stock <= product.reorder).length)} detail="Need attention" trend="down" icon={Warning24Regular} accent="amber" /></div>
+    <SectionTitle title="Inventory" description="Enter stock as cartons. The app calculates pieces and item quantities from each product's packaging details." action={<div className="title-actions"><Button appearance="secondary" icon={<Box24Regular />} onClick={onAddStock}>Add stock</Button><Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button></div>} />
+    <div className="inventory-summary"><Metric label="Stock value" value={money(stockValue)} detail="Packaged stock × average cost" icon={Box24Regular} /><Metric label="Low stock products" value={String(products.filter((product) => product.stock <= product.reorder).length)} detail="Need attention" trend="down" icon={Warning24Regular} accent="amber" /></div>
     <Card className="panel-card product-panel">
       <div className="product-table-head"><div><Text weight="semibold" size={500}>Products</Text><Text>Weighted-average costing</Text></div><div className="search-field"><Search20Regular /><Input aria-label="Search products" placeholder="Find a product" value={query} onChange={(_, data) => setQuery(data.value)} /></div></div>
       <div className="product-list">
@@ -502,11 +588,11 @@ function ContactsView({ contacts, onAddCustomer, onAddSupplier, onEditContact, o
   </>;
 }
 
-function SuppliersView({ contacts, onAddSupplier, onEditContact, onDeleteContact }) {
+function SuppliersView({ contacts, onAddSupplier, onEditContact, onDeleteContact, onAddProduct }) {
   const suppliers = contacts.filter((contact) => contact.type === "Supplier" || contact.type === "Both");
   return <>
     <SectionTitle title="Suppliers" description="Choose suppliers while adding products and recording stock purchases." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddSupplier}>Add supplier</Button>} />
-    <Card className="panel-card contact-panel"><ContactListContent title="Suppliers" contacts={suppliers} onEditContact={onEditContact} onDeleteContact={onDeleteContact} emptyAction={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddSupplier}>Add your first supplier</Button>} /></Card>
+    <Card className="panel-card contact-panel"><ContactListContent title="Suppliers" contacts={suppliers} onEditContact={onEditContact} onDeleteContact={onDeleteContact} onAddProduct={onAddProduct} emptyAction={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddSupplier}>Add your first supplier</Button>} /></Card>
   </>;
 }
 
@@ -514,7 +600,7 @@ function ContactList({ title, contacts, onEditContact, onDeleteContact, emptyAct
   return <Card className="panel-card contact-panel"><ContactListContent title={title} contacts={contacts} onEditContact={onEditContact} onDeleteContact={onDeleteContact} emptyAction={emptyAction} /></Card>;
 }
 
-function ContactListContent({ title, contacts, emptyAction, onEditContact, onDeleteContact }) {
+function ContactListContent({ title, contacts, emptyAction, onEditContact, onDeleteContact, onAddProduct }) {
   return <>
     <CardHeader header={<Text weight="semibold" size={500}>{title}</Text>} />
     <div className="contact-list">
@@ -522,8 +608,9 @@ function ContactListContent({ title, contacts, emptyAction, onEditContact, onDel
         <div className="contact-row" key={contact.id || contact.name}>
           <span className="contact-initial">{contact.name.slice(0, 1)}</span>
           <div className="contact-identity"><strong>{contact.name}</strong><Text>{contact.phone}</Text></div>
-          <div className={contact.balance ? "contact-balance has-balance" : "contact-balance"}><Text>Balance</Text><strong>{money(contact.balance)}</strong></div>
+          <div className={contact.balance ? "contact-balance has-balance" : "contact-balance"}><Text>{Number(contact.balance) > 0 ? "Owes you" : Number(contact.balance) < 0 ? "You owe" : "Settled"}</Text><strong>{money(Math.abs(Number(contact.balance) || 0))}</strong></div>
           <div className="contact-actions">
+            {onAddProduct ? <Button appearance="subtle" icon={<Box24Regular />} onClick={() => onAddProduct(contact)}>Add product</Button> : null}
             <Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditContact(contact)}>Edit</Button>
             <Button className="delete-product-button" appearance="subtle" icon={<Delete20Regular />} onClick={() => onDeleteContact(contact)}>Delete</Button>
           </div>
@@ -541,42 +628,54 @@ function AccountingView({ journals, onJournal, onExpense }) {
   </>;
 }
 
-function ReportsView() {
+function ReportsView({ setView }) {
   const reports = [
-    ["Profit and loss", "Income, costs, and expenses for a selected period.", Receipt24Regular],
-    ["Balance sheet", "Assets, liabilities, and owner equity at a point in time.", Building24Regular],
-    ["Cash flow", "Cash movement from operating, investing, and financing activity.", Money24Regular],
-    ["Trial balance", "All account balances before financial statements are prepared.", Wallet24Regular],
-    ["Stock valuation", "Quantity and weighted-average cost for every product.", Box24Regular],
-    ["Outstanding balances", "Open customer receivables and supplier payables.", People24Regular],
+    ["Profit and loss", "Income, costs, and expenses for a selected period.", Receipt24Regular, "Review ledger", "accounting"],
+    ["Balance sheet", "Assets, liabilities, and owner equity at a point in time.", Building24Regular, "Review ledger", "accounting"],
+    ["Cash flow", "Cash movement from operating, investing, and financing activity.", Money24Regular, "Review ledger", "accounting"],
+    ["Trial balance", "All account balances before financial statements are prepared.", Wallet24Regular, "Review ledger", "accounting"],
+    ["Stock valuation", "Quantity and weighted-average cost for every product.", Box24Regular, "View inventory", "inventory"],
+    ["Outstanding balances", "Open customer receivables and supplier payables.", People24Regular, "View contacts", "contacts"],
   ];
   return <>
-    <SectionTitle title="Reports" description="Read the store’s position without rebuilding numbers in a spreadsheet." action={<Button appearance="subtle" icon={<Calendar20Regular />}>{new Intl.DateTimeFormat("en-PK", { day: "numeric", month: "short", year: "numeric" }).format(new Date())}</Button>} />
-    <div className="report-grid">{reports.map(([title, detail, Icon]) => <Card className="report-card" key={title}><span className="report-icon"><Icon /></span><h2>{title}</h2><Text>{detail}</Text><Button appearance="subtle" icon={<ArrowTrending24Regular />} iconPosition="after">Open report</Button></Card>)}</div>
+    <SectionTitle title="Reports" description="Use the live records below while printable financial statements are being prepared." action={<div className="report-date"><Calendar20Regular /><span>{new Intl.DateTimeFormat("en-PK", { day: "numeric", month: "short", year: "numeric" }).format(new Date())}</span></div>} />
+    <div className="report-grid">{reports.map(([title, detail, Icon, action, destination]) => <Card className="report-card" key={title}><span className="report-icon"><Icon /></span><h2>{title}</h2><Text>{detail}</Text><Button appearance="subtle" icon={<ArrowTrending24Regular />} iconPosition="after" onClick={() => setView(destination)}>{action}</Button></Card>)}</div>
   </>;
 }
 
 function localDayKey(value) {
   const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function SalesTeamView({ members, invoices, cloudReady, loading, inviteOpen, onInviteOpenChange, onInvite, onRemove, onRefresh, onOpenInvoice, onEditSale, onDeleteSale }) {
+function NotFoundView({ onGoHome }) {
+  return <div className="not-found-state">
+    <Text className="page-eyebrow">Navigation</Text>
+    <span className="not-found-code">404</span>
+    <h1>That page is not available.</h1>
+    <Text>The link may be old, or the record may have been removed. Return to the overview and continue from your current data.</Text>
+    <Button appearance="primary" icon={<Home24Regular />} onClick={onGoHome}>Go to overview</Button>
+  </div>;
+}
+
+function SalesTeamView({ members, invoices, cloudReady, loading, inviteOpen, onInviteOpenChange, onInvite, onRemove, onRefresh, onOpenInvoice, onEditSale, onDeleteSale, invitePage = false }) {
   const [selectedSeller, setSelectedSeller] = useState("all");
   const activeMembers = members.filter((member) => member.status === "active");
-  const totalsBySeller = useMemo(() => invoices.reduce((totals, invoice) => {
+  const activeInvoices = useMemo(() => invoices.filter((invoice) => String(invoice.status || "paid").toLowerCase() !== "void"), [invoices]);
+  const totalsBySeller = useMemo(() => activeInvoices.reduce((totals, invoice) => {
     const sellerId = invoice.seller_id || invoice.seller_name;
     totals[sellerId] = (totals[sellerId] || 0) + (Number(invoice.total) || 0);
     return totals;
-  }, {}), [invoices]);
-  const totalTeamSales = invoices.reduce((sum, invoice) => sum + (Number(invoice.total) || 0), 0);
+  }, {}), [activeInvoices]);
+  const totalTeamSales = activeInvoices.reduce((sum, invoice) => sum + (Number(invoice.total) || 0), 0);
   const todayKey = localDayKey(new Date());
-  const todaySales = invoices.filter((invoice) => localDayKey(invoice.occurred_at || invoice.created_at) === todayKey).reduce((sum, invoice) => sum + (Number(invoice.total) || 0), 0);
+  const todaySales = activeInvoices.filter((invoice) => localDayKey(invoice.occurred_at || invoice.created_at) === todayKey).reduce((sum, invoice) => sum + (Number(invoice.total) || 0), 0);
   const topSeller = activeMembers.reduce((leader, member) => {
     const total = totalsBySeller[member.user_id] || 0;
     return !leader || total > leader.total ? { name: member.full_name, total } : leader;
   }, null);
-  const chartInvoices = selectedSeller === "all" ? invoices : invoices.filter((invoice) => invoice.seller_id === selectedSeller);
+  const chartInvoices = selectedSeller === "all" ? activeInvoices : activeInvoices.filter((invoice) => invoice.seller_id === selectedSeller);
   const selectedMember = activeMembers.find((member) => member.user_id === selectedSeller);
   const dailySales = useMemo(() => {
     const days = Array.from({ length: 7 }, (_, index) => {
@@ -604,7 +703,7 @@ function SalesTeamView({ members, invoices, cloudReady, loading, inviteOpen, onI
     />
     {!cloudReady ? <Card className="panel-card team-setup"><span className="team-setup-icon"><Warning24Regular /></span><div><strong>Connect Supabase to invite your sales team.</strong><Text>Email invitations and role-based reporting need secure cloud data.</Text></div></Card> : <>
       <div className="metrics-grid team-metrics">
-        <Metric label="Sales team revenue" value={money(totalTeamSales)} detail={`${invoices.length} invoice${invoices.length === 1 ? "" : "s"}`} icon={Receipt24Regular} />
+        <Metric label="Sales team revenue" value={money(totalTeamSales)} detail={`${activeInvoices.length} invoice${activeInvoices.length === 1 ? "" : "s"}`} icon={Receipt24Regular} />
         <Metric label="Today's team sales" value={money(todaySales)} detail={todaySales ? "Recorded today" : "No team sale today"} icon={Calendar20Regular} accent="blue" />
         <Metric label="Active salespeople" value={String(activeMembers.length)} detail={`${members.filter((member) => member.status === "invited").length} invitation${members.filter((member) => member.status === "invited").length === 1 ? "" : "s"} pending`} icon={People24Regular} accent="amber" />
         <Metric label="Top performer" value={topSeller?.name || "No sales yet"} detail={topSeller?.total ? money(topSeller.total) : "Waiting for first invoice"} icon={ArrowTrending24Regular} accent="rose" />
@@ -630,7 +729,7 @@ function SalesTeamView({ members, invoices, cloudReady, loading, inviteOpen, onI
         <CardHeader header={<div><Text weight="semibold" size={500}>Salespeople</Text><Text className="team-member-caption">Remove access at any time. Historical invoices stay available to owners.</Text></div>} />
         {loading ? <EmptyState icon={People24Regular} title="Loading sales team" description="Getting the latest invitations and invoices." /> : members.length ? <div className="team-member-list">{members.map((member) => {
           const memberTotal = totalsBySeller[member.user_id] || 0;
-          const memberInvoices = invoices.filter((invoice) => invoice.seller_id === member.user_id).length;
+          const memberInvoices = activeInvoices.filter((invoice) => invoice.seller_id === member.user_id).length;
           const pending = member.status === "invited";
           return <div className="team-member-row" key={member.invitation_id || member.user_id || member.email}>
             <span className="team-member-initial">{(member.full_name || member.email || "S").slice(0, 1).toUpperCase()}</span>
@@ -644,7 +743,7 @@ function SalesTeamView({ members, invoices, cloudReady, loading, inviteOpen, onI
       </Card>
       <TeamInvoiceList invoices={invoices} onOpenInvoice={onOpenInvoice} onEditSale={onEditSale} onDeleteSale={onDeleteSale} />
     </>}
-    <InviteSalespersonDialog open={inviteOpen} onOpenChange={onInviteOpenChange} onInvite={onInvite} />
+    <InviteSalespersonDialog page={invitePage} open={inviteOpen} onOpenChange={onInviteOpenChange} onInvite={onInvite} />
   </>;
 }
 
@@ -655,7 +754,8 @@ function TeamInvoiceList({ invoices, onOpenInvoice, onEditSale, onDeleteSale }) 
     <div className="team-invoice-table">
       <div className="team-invoice-head"><Text>Invoice</Text><Text>Salesperson</Text><Text>Products</Text><Text>Amount</Text><Text>Status</Text><Text>Invoice</Text><Text>Actions</Text></div>
       {invoices.map((invoice) => {
-        const sale = teamInvoiceToSale(invoice);
+          const sale = teamInvoiceToSale(invoice);
+          const isVoid = sale.status === "Void";
         const products = sale.items.map((item) => `${item.name} × ${item.quantity}`).join(", ");
         return <div className="team-invoice-row" key={invoice.id}>
           <strong>{sale.id}</strong>
@@ -665,8 +765,8 @@ function TeamInvoiceList({ invoices, onOpenInvoice, onEditSale, onDeleteSale }) 
           <Badge appearance="tint" color={statusColor(sale.status)}>{sale.status}</Badge>
           <Button appearance="subtle" icon={<Eye20Regular />} onClick={() => onOpenInvoice(sale)}>View invoice</Button>
           <div className="cell-sale-actions">
-            {onEditSale ? <Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditSale(sale, invoice)}>Edit</Button> : null}
-            {onDeleteSale ? <Button className="delete-product-button" appearance="subtle" icon={<Delete20Regular />} onClick={() => onDeleteSale(sale, invoice)}>Delete</Button> : null}
+            {onEditSale && !isVoid ? <Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditSale(sale, invoice)}>Edit</Button> : null}
+            {onDeleteSale && !isVoid ? <Button className="delete-product-button" appearance="subtle" icon={<Delete20Regular />} onClick={() => onDeleteSale(sale, invoice)}>Delete</Button> : null}
           </div>
         </div>;
       })}
@@ -674,7 +774,7 @@ function TeamInvoiceList({ invoices, onOpenInvoice, onEditSale, onDeleteSale }) 
   </Card>;
 }
 
-function InviteSalespersonDialog({ open, onOpenChange, onInvite }) {
+function InviteSalespersonDialog({ open, onOpenChange, onInvite, page = false }) {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -689,9 +789,9 @@ function InviteSalespersonDialog({ open, onOpenChange, onInvite }) {
     else setMessage(result?.message || "The invitation could not be sent.");
   };
   return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
-    <DialogSurface className="invite-dialog">
+    <DialogSurface className={page ? "invite-dialog route-form-dialog" : "invite-dialog"}>
       <DialogBody>
-        <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close invitation" onClick={() => onOpenChange(false)} />}>Invite a salesperson</DialogTitle>
+          <EntryDialogTitle page={page} title="Invite a salesperson" backLabel="Back to sales team" closeLabel="Close invitation" onClose={() => onOpenChange(false)} />
         <DialogContent>
           <div className="dialog-intro"><Text>Restricted sales access</Text><span>They can create invoices and see only their own sales activity. Store totals, reports, costs, and accounting remain private.</span></div>
           <Field label="Email address" required validationMessage={message || undefined} validationState={message ? "error" : "none"}>
@@ -707,13 +807,26 @@ function InviteSalespersonDialog({ open, onOpenChange, onInvite }) {
   </Dialog>;
 }
 
-function SettingsView({ cloudReady, canManage = true }) {
+function SettingsView({ cloudReady, canManage = true, canEditBusiness = true, business, onSaveBusiness, onExport }) {
   const { changePasscode, lockNow } = useAppPasscode();
+  const [businessName, setBusinessName] = useState(business);
+  const [businessMessage, setBusinessMessage] = useState("");
+  const [savingBusiness, setSavingBusiness] = useState(false);
   const [currentPasscode, setCurrentPasscode] = useState("");
   const [newPasscode, setNewPasscode] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [passcodeMessage, setPasscodeMessage] = useState("");
   const [updatingPasscode, setUpdatingPasscode] = useState(false);
+  useEffect(() => { setBusinessName(business); }, [business]);
+  const saveBusiness = async () => {
+    const nextName = businessName.trim();
+    if (!nextName || nextName === business || savingBusiness) return;
+    setSavingBusiness(true);
+    setBusinessMessage("");
+    const result = await onSaveBusiness(nextName);
+    setSavingBusiness(false);
+    setBusinessMessage(result?.message || (result?.ok ? "Business name updated." : "The business name could not be updated."));
+  };
   const savePasscode = async () => {
     if (updatingPasscode) return;
     if (newPasscode !== confirmation) {
@@ -734,9 +847,9 @@ function SettingsView({ cloudReady, canManage = true }) {
   return <>
     <SectionTitle title={canManage ? "Business settings" : "App settings"} description={canManage ? "Configure this business and connect cloud storage before inviting more people." : "Change the device passcode that protects this sales workspace."} />
     <div className="settings-grid">
-      {canManage ? <Card className="panel-card settings-card"><h2>Business profile</h2><Field label="Business name"><Input defaultValue="Bismillah G. Traders" /></Field><Field label="Currency"><Dropdown defaultValue="Pakistani Rupee"><Option>Pakistani Rupee (PKR)</Option></Dropdown></Field><Button appearance="primary">Save changes</Button></Card> : null}
+      {canManage ? <Card className="panel-card settings-card"><h2>Business profile</h2><Text className="settings-card-copy">This name appears in the workspace and on downloaded invoices.</Text><Field label="Business name" required hint={!canEditBusiness ? "Only the business owner can rename this workspace." : undefined}><Input value={businessName} maxLength={80} disabled={!canEditBusiness} onChange={(_, data) => { setBusinessName(data.value); setBusinessMessage(""); }} /></Field><Field label="Currency" hint="This workspace currently records PKR only."><Dropdown value="Pakistani Rupee (PKR)" selectedOptions={["PKR"]} disabled><Option value="PKR">Pakistani Rupee (PKR)</Option></Dropdown></Field>{businessMessage ? <Text className="settings-inline-message" role="status">{businessMessage}</Text> : null}<Button appearance="primary" disabled={!canEditBusiness || !businessName.trim() || businessName.trim() === business || savingBusiness} onClick={saveBusiness}>{savingBusiness ? "Saving changes" : "Save changes"}</Button></Card> : null}
       <Card className="panel-card settings-card"><h2>App passcode</h2><Text className="settings-card-copy">Protect this device with a 4 to 8 digit passcode. The default passcode is 7860 until you change it.</Text><div className="passcode-settings-fields"><Field label="Current passcode"><Input type="password" inputMode="numeric" autoComplete="current-password" value={currentPasscode} onChange={(_, data) => setCurrentPasscode(data.value.replace(/\D/g, "").slice(0, 8))} /></Field><Field label="New passcode"><Input type="password" inputMode="numeric" autoComplete="new-password" value={newPasscode} onChange={(_, data) => setNewPasscode(data.value.replace(/\D/g, "").slice(0, 8))} /></Field><Field label="Confirm new passcode"><Input type="password" inputMode="numeric" autoComplete="new-password" value={confirmation} onChange={(_, data) => setConfirmation(data.value.replace(/\D/g, "").slice(0, 8))} /></Field></div>{passcodeMessage ? <Text className="settings-inline-message" role="status">{passcodeMessage}</Text> : null}<div className="settings-card-actions"><Button appearance="primary" disabled={!currentPasscode || !newPasscode || !confirmation || updatingPasscode} onClick={savePasscode}>{updatingPasscode ? "Updating passcode" : "Update passcode"}</Button><Button appearance="subtle" onClick={lockNow}>Lock app now</Button></div></Card>
-      {canManage ? <Card className="panel-card settings-card"><h2>Cloud data</h2><div className={`connection-state ${cloudReady ? "ready" : "demo"}`}>{cloudReady ? <CheckmarkCircle20Filled /> : <Warning24Regular />}<div><strong>{cloudReady ? "Supabase connected" : "Local-only storage"}</strong><Text>{cloudReady ? "Your authenticated data is ready to sync." : "Add your Supabase environment variables to enable protected cloud storage."}</Text></div></div><Button appearance="subtle" icon={<ArrowDownload20Regular />}>Export backup</Button></Card> : null}
+      {canManage ? <Card className="panel-card settings-card"><h2>Data backup</h2><div className={`connection-state ${cloudReady ? "ready" : "demo"}`}>{cloudReady ? <CheckmarkCircle20Filled /> : <Warning24Regular />}<div><strong>{cloudReady ? "Supabase connected" : "Saved on this device"}</strong><Text>{cloudReady ? "Your authenticated data is syncing to the connected business." : "Download a backup before clearing this browser or moving to another device."}</Text></div></div><Button appearance="secondary" icon={<ArrowDownload20Regular />} onClick={onExport}>Download JSON backup</Button></Card> : null}
     </div>
   </>;
 }
@@ -1031,8 +1144,9 @@ function InvoiceDialog({ invoice, business, busy, onOpenChange, onPrint, onDownl
   return <Dialog open={Boolean(invoice)} onOpenChange={(_, data) => { if (!data.open) onOpenChange(); }}><DialogSurface className="invoice-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close invoice" onClick={onOpenChange} />}>Sales invoice {invoice.id}</DialogTitle><DialogContent><article className="invoice-paper"><header className="invoice-head"><div><span className="invoice-brand">{business}</span><Text>Sales invoice</Text></div><div><strong>{invoice.id}</strong><Text>{invoice.date || invoice.createdAt || "Recorded sale"}</Text></div></header><section className="invoice-meta"><div><Text>Customer</Text><strong>{invoice.customer || "Walk-in customer"}</strong></div><div><Text>Sold by</Text><strong>{invoice.seller || "Store staff"}</strong></div><div><Text>Payment</Text><strong>{invoice.method || "Not recorded"}</strong></div><div><Text>Status</Text><Badge appearance="tint" color={statusColor(invoice.status)}>{invoice.status || "Paid"}</Badge></div></section><div className="invoice-table"><div className="invoice-table-head"><Text>#</Text><Text>Product</Text><Text>Quantity &amp; unit</Text><Text>Total</Text></div>{lines.map((line, index) => <div className="invoice-line" key={line.id || `${line.name}-${index}`}><Text className="invoice-line-number">{index + 1}</Text><div className="invoice-product-cell"><strong>{line.name || "Product"}</strong><Text>{productPackFormula(line)}</Text></div><Text className="invoice-line-quantity">{lineQuantityLabel(line)}</Text><strong>{money(line.lineTotal)}</strong></div>)}</div><footer className="invoice-total"><span>Invoice total</span><strong>{money(invoice.amount)}</strong></footer></article></DialogContent><DialogActions className="invoice-dialog-actions">{onDelete ? <Button className="danger-button" appearance="secondary" icon={<Delete20Regular />} onClick={onDelete}>Delete</Button> : null}{onEdit ? <Button appearance="secondary" icon={<Edit20Regular />} onClick={onEdit}>Edit</Button> : null}<Button appearance="secondary" icon={<Print20Regular />} onClick={onPrint}>Print</Button><Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={busy} onClick={onDownload}>{busy ? "Creating PDF" : "Download PDF"}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
 }
 
-function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplier, onSave }) {
+function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplier, onSave, defaultSupplier = "Not assigned", page = false }) {
   const [form, setForm] = useState(emptyProductForm);
+  const [attempted, setAttempted] = useState(false);
   const isEditing = Boolean(product);
   useEffect(() => {
     if (!open) return;
@@ -1046,23 +1160,39 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
       cartonPrice: String(normalized.cartonPrice),
       piecePrice: String(normalized.piecePrice),
       itemPrice: String(normalized.itemPrice),
-      cost: String(normalized.cost ?? ""),
-      stock: String(normalized.stock ?? ""),
-      reorder: String(normalized.reorder ?? ""),
-      supplier: normalized.supplier || "Not assigned",
-    } : emptyProductForm);
-  }, [open, product]);
+      cost: normalized.cost ? String(Number(normalized.cost) * normalized.itemsPerPiece) : "",
+      stock: String(stockCartons(normalized)),
+      reorder: String(stockCartons({ ...normalized, stock: normalized.reorder })),
+      supplier: normalized.supplier || defaultSupplier,
+    } : { ...emptyProductForm, supplier: defaultSupplier });
+  }, [defaultSupplier, open, product]);
   // Editing means reviewing every detail, so optional inventory fields start open there.
   const [showDetails, setShowDetails] = useState(false);
   useEffect(() => { if (open) setShowDetails(Boolean(product)); }, [open, product]);
 
   const change = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  const validPrice = (value) => value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
+  const validPrice = (value) => value !== "" && Number.isFinite(Number(value)) && Number(value) > 0;
   const validPackageSize = (value) => Number.isInteger(Number(value)) && Number(value) >= 1;
-  const canSave = Boolean(form.name.trim()) && validPackageSize(form.piecesPerCarton) && validPackageSize(form.itemsPerPiece) && validPrice(form.cartonPrice) && validPrice(form.piecePrice);
+  const validOptionalWhole = (value) => value === "" || (Number.isInteger(Number(value)) && Number(value) >= 0);
+  const validOptionalMoney = (value) => value === "" || (Number.isFinite(Number(value)) && Number(value) >= 0);
+  const cartonCoversOnePiece = validPrice(form.cartonPrice) && validPrice(form.piecePrice) && Number(form.cartonPrice) >= Number(form.piecePrice);
+  const canSave = Boolean(form.name.trim())
+    && validPackageSize(form.piecesPerCarton)
+    && validPackageSize(form.itemsPerPiece)
+    && validPrice(form.cartonPrice)
+    && validPrice(form.piecePrice)
+    && cartonCoversOnePiece
+    && validOptionalWhole(form.stock)
+    && validOptionalWhole(form.reorder)
+    && validOptionalMoney(form.cost);
   const submit = () => {
-    if (!canSave) return;
+    if (!canSave) { setAttempted(true); return; }
+    const normalized = product ? normalizeProduct(product) : null;
+    const unchangedPackaging = Boolean(normalized && Number(form.piecesPerCarton) === normalized.piecesPerCarton && Number(form.itemsPerPiece) === normalized.itemsPerPiece);
+    const unchangedStock = Boolean(unchangedPackaging && normalized && Number(form.stock) === stockCartons(normalized));
+    const unchangedReorder = Boolean(unchangedPackaging && normalized && Number(form.reorder) === stockCartons({ ...normalized, stock: normalized.reorder }));
     const itemPrice = Number(form.piecePrice) / Math.max(1, wholeNumber(form.itemsPerPiece));
+    const itemCost = form.cost === "" ? itemPrice : Number(form.cost) / Math.max(1, wholeNumber(form.itemsPerPiece));
     onSave({
       id: product?.id || `p-${Date.now()}`,
       name: form.name.trim(),
@@ -1076,9 +1206,9 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
       itemPrice,
       // Keep this alias for legacy workspace records and any integrations that still read price.
       price: itemPrice,
-      cost: Number(form.cost || itemPrice),
-      stock: Math.max(0, Math.floor(Number(form.stock || 0))),
-      reorder: Math.max(0, Math.floor(Number(form.reorder || 0))),
+      cost: itemCost,
+      stock: unchangedStock ? normalized.stock : Math.max(0, Math.floor(Number(form.stock || 0))) * wholeNumber(form.piecesPerCarton) * wholeNumber(form.itemsPerPiece),
+      reorder: unchangedReorder ? normalized.reorder : Math.max(0, Math.floor(Number(form.reorder || 0))) * wholeNumber(form.piecesPerCarton) * wholeNumber(form.itemsPerPiece),
       supplier: form.supplier,
     });
     setForm(emptyProductForm);
@@ -1087,41 +1217,39 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
 
   return (
     <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
-      <DialogSurface className="form-dialog">
+      <DialogSurface className={page ? "form-dialog route-form-dialog" : "form-dialog"}>
         <DialogBody>
-          <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close product dialog" onClick={() => onOpenChange(false)} />}>
-            {isEditing ? "Edit product" : "Add product"}
-          </DialogTitle>
+          <EntryDialogTitle page={page} title={isEditing ? "Edit product" : "Add product"} backLabel="Back to inventory" closeLabel="Close product dialog" onClose={() => onOpenChange(false)} />
           <DialogContent>
             <Text className="dialog-helper">
               {isEditing
-                ? "Stock is stored as individual items. Changing the count posts the difference to the accounting journal automatically."
-                : "Set the carton and piece prices once. Sales will use the right price for the selected quantity."}
+                ? "Update the packaged stock count and product details. Inventory calculations handle the pieces inside each carton automatically."
+                : "Start with cartons. Add the package sizes once, then use cartons and pieces everywhere else."}
             </Text>
 
             <div className="form-grid">
-              <Field className="full-field" label="Product name" required>
-                <Input autoFocus value={form.name} onChange={(_, data) => change("name", data.value)} placeholder="e.g. Basmati Rice" />
+              <Field className="full-field" label="Product name" required validationState={attempted && !form.name.trim() ? "error" : "none"} validationMessage={attempted && !form.name.trim() ? "Enter a product name." : undefined}>
+                <Input autoFocus value={form.name} maxLength={100} onChange={(_, data) => change("name", data.value)} placeholder="e.g. Basmati Rice" />
               </Field>
-              <Field className="full-field" label={isEditing ? "Stock on hand (items)" : "Opening stock (items)"} hint="Inventory calculations always use individual items.">
-                <Input type="number" inputMode="numeric" min="0" value={form.stock} onChange={(_, data) => change("stock", data.value)} placeholder="0" />
+              <Field className="full-field" label={isEditing ? "Stock on hand (cartons)" : "Opening stock (cartons)"} hint="Enter a whole number of cartons currently in the store." validationState={attempted && !validOptionalWhole(form.stock) ? "error" : "none"} validationMessage={attempted && !validOptionalWhole(form.stock) ? "Use a whole number of cartons, zero or higher." : undefined}>
+                <Input type="number" inputMode="numeric" min="0" step="1" value={form.stock} onChange={(_, data) => change("stock", data.value)} placeholder="0" />
               </Field>
             </div>
 
             <section className="package-pricing">
-              <div className="package-pricing-heading"><Text weight="semibold">Piece, carton, and selling prices</Text><Text>Set the pieces in a carton and the individual items in one piece for this product.</Text></div>
+              <div className="package-pricing-heading"><Text weight="semibold">Packaging and selling prices</Text><Text>Tell us how the product is packed. Items are reference information only and are never entered as stock.</Text></div>
               <div className="form-grid package-pricing-grid">
-                <Field label="Pieces in one carton" required>
+                <Field label="Pieces in one carton" required validationState={attempted && !validPackageSize(form.piecesPerCarton) ? "error" : "none"} validationMessage={attempted && !validPackageSize(form.piecesPerCarton) ? "Enter at least 1 whole piece." : undefined}>
                   <Input type="number" inputMode="numeric" min="1" step="1" value={form.piecesPerCarton} onChange={(_, data) => change("piecesPerCarton", data.value)} />
                 </Field>
-                <Field label="Items in one piece" required hint="For example, a piece can contain 12 individual items.">
+                <Field label="Items in one piece" required hint="For example, a piece can contain 12 individual items." validationState={attempted && !validPackageSize(form.itemsPerPiece) ? "error" : "none"} validationMessage={attempted && !validPackageSize(form.itemsPerPiece) ? "Enter at least 1 whole item." : undefined}>
                   <Input type="number" inputMode="numeric" min="1" step="1" value={form.itemsPerPiece} onChange={(_, data) => change("itemsPerPiece", data.value)} />
                 </Field>
-                <Field label="Carton price (PKR)" required>
-                  <Input type="number" inputMode="decimal" min="0" value={form.cartonPrice} onChange={(_, data) => change("cartonPrice", data.value)} placeholder="0" />
+                <Field label="Carton price (PKR)" required validationState={attempted && (!validPrice(form.cartonPrice) || !cartonCoversOnePiece) ? "error" : "none"} validationMessage={attempted && !validPrice(form.cartonPrice) ? "Enter a price above zero." : attempted && validPrice(form.piecePrice) && !cartonCoversOnePiece ? "A carton cannot cost less than one piece." : undefined}>
+                  <Input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.cartonPrice} onChange={(_, data) => change("cartonPrice", data.value)} placeholder="0" />
                 </Field>
-                <Field label="Piece price (PKR)" required>
-                  <Input type="number" inputMode="decimal" min="0" value={form.piecePrice} onChange={(_, data) => change("piecePrice", data.value)} placeholder="0" />
+                <Field label="Piece price (PKR)" required validationState={attempted && !validPrice(form.piecePrice) ? "error" : "none"} validationMessage={attempted && !validPrice(form.piecePrice) ? "Enter a price above zero." : undefined}>
+                  <Input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.piecePrice} onChange={(_, data) => change("piecePrice", data.value)} placeholder="0" />
                 </Field>
               </div>
               <Text className="package-pricing-note">1 carton = {wholeNumber(form.piecesPerCarton)} pieces · 1 piece = {wholeNumber(form.itemsPerPiece)} individual item{wholeNumber(form.itemsPerPiece) === 1 ? "" : "s"}.</Text>
@@ -1138,11 +1266,11 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
 
             {showDetails ? (
               <div className="form-grid details-grid">
-                <Field label="Unit cost (PKR)" hint="Uses the piece price per item when blank">
-                  <Input type="number" inputMode="decimal" min="0" value={form.cost} onChange={(_, data) => change("cost", data.value)} placeholder={form.itemPrice || "0"} />
+                <Field label="Purchase cost per piece (PKR)" hint="Optional. The app converts this to an item cost for valuation." validationState={validOptionalMoney(form.cost) ? "none" : "error"} validationMessage={validOptionalMoney(form.cost) ? undefined : "Use a number that is zero or higher."}>
+                  <Input type="number" inputMode="decimal" min="0" step="0.01" value={form.cost} onChange={(_, data) => change("cost", data.value)} placeholder={form.piecePrice || "0"} />
                 </Field>
-                <Field label="Low-stock alert at (items)" hint="Warn me when item stock drops to this">
-                  <Input type="number" inputMode="numeric" min="0" value={form.reorder} onChange={(_, data) => change("reorder", data.value)} placeholder="0" />
+                <Field label="Low-stock alert at (cartons)" hint="Warn me when packaged stock drops to this." validationState={validOptionalWhole(form.reorder) ? "none" : "error"} validationMessage={validOptionalWhole(form.reorder) ? undefined : "Use a whole number of cartons, zero or higher."}>
+                  <Input type="number" inputMode="numeric" min="0" step="1" value={form.reorder} onChange={(_, data) => change("reorder", data.value)} placeholder="0" />
                 </Field>
                 <Field label="Category">
                   <Dropdown value={form.category} selectedOptions={[form.category]} onOptionSelect={(_, data) => change("category", data.optionValue)}>
@@ -1152,14 +1280,14 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
                   </Dropdown>
                 </Field>
                 <Field className="full-field" label="SKU or barcode">
-                  <Input value={form.sku} onChange={(_, data) => change("sku", data.value)} placeholder="Optional" />
+                  <Input value={form.sku} maxLength={64} onChange={(_, data) => change("sku", data.value)} placeholder="Optional" />
                 </Field>
               </div>
             ) : null}
           </DialogContent>
           <DialogActions>
             <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button appearance="primary" disabled={!canSave} onClick={submit}>{isEditing ? "Save changes" : "Save product"}</Button>
+            <Button appearance="primary" onClick={submit}>{isEditing ? "Save changes" : "Save product"}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>
@@ -1206,11 +1334,18 @@ function ConfirmDeleteDialog({ target, onOpenChange, onConfirm }) {
   );
 }
 
-function ExpenseDialog({ open, onOpenChange, onAdd }) {
+function ExpenseDialog({ open, onOpenChange, onAdd, page = false }) {
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("Cash");
   const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    setName("");
+    setAmount("");
+    setMethod("Cash");
+    setNote("");
+  }, [open]);
   const canSave = Boolean(name.trim()) && amount !== "" && Number(amount) > 0;
   const submit = () => {
     if (!canSave) return;
@@ -1220,17 +1355,17 @@ function ExpenseDialog({ open, onOpenChange, onAdd }) {
   };
   return (
     <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
-      <DialogSurface className="form-dialog">
+      <DialogSurface className={page ? "form-dialog route-form-dialog" : "form-dialog"}>
         <DialogBody>
-          <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close expense dialog" onClick={() => onOpenChange(false)} />}>Record an expense</DialogTitle>
+          <EntryDialogTitle page={page} title="Record an expense" backLabel="Back to accounting" closeLabel="Close expense dialog" onClose={() => onOpenChange(false)} />
           <DialogContent>
             <Text className="dialog-helper">Money that left the business. It posts to the ledger straight away.</Text>
             <div className="form-grid">
               <Field className="full-field" label="What was it for" required>
-                <Input autoFocus value={name} onChange={(_, data) => setName(data.value)} placeholder="e.g. Shop electricity" />
+                <Input autoFocus value={name} maxLength={120} onChange={(_, data) => setName(data.value)} placeholder="e.g. Shop electricity" />
               </Field>
-              <Field label="Amount (PKR)" required>
-                <Input type="number" inputMode="decimal" min="0" value={amount} onChange={(_, data) => setAmount(data.value)} placeholder="0" />
+              <Field label="Amount (PKR)" required validationState={amount !== "" && Number(amount) <= 0 ? "error" : "none"} validationMessage={amount !== "" && Number(amount) <= 0 ? "Enter an amount above zero." : undefined}>
+                <Input type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(_, data) => setAmount(data.value)} placeholder="0" />
               </Field>
               <Field label="Paid from">
                 <Dropdown value={method} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}>
@@ -1239,7 +1374,7 @@ function ExpenseDialog({ open, onOpenChange, onAdd }) {
                 </Dropdown>
               </Field>
               <Field className="full-field" label="Notes">
-                <Textarea value={note} onChange={(_, data) => setNote(data.value)} placeholder="Optional note" />
+                <Textarea value={note} maxLength={300} onChange={(_, data) => setNote(data.value)} placeholder="Optional note" />
               </Field>
             </div>
           </DialogContent>
@@ -1253,7 +1388,7 @@ function ExpenseDialog({ open, onOpenChange, onAdd }) {
   );
 }
 
-function ContactDialog({ open, defaultType, contact, onOpenChange, onSave }) {
+function ContactDialog({ open, defaultType, contact, onOpenChange, onSave, page = false }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [type, setType] = useState(defaultType || "Customer");
@@ -1270,24 +1405,24 @@ function ContactDialog({ open, defaultType, contact, onOpenChange, onSave }) {
 
   const label = type === "Both" ? "contact" : type.toLowerCase();
   const typeLabel = { Customer: "Customer", Supplier: "Supplier", Both: "Customer and supplier" }[type] || type;
+  const validBalance = balance === "" || Number.isFinite(Number(balance));
   const submit = () => {
-    if (!name.trim()) return;
-    onSave({ id: contact?.id || `c-${Date.now()}`, name: name.trim(), phone: phone.trim() || "No phone added", type, balance: Number(balance || 0) }, contact);
+    if (!name.trim() || !validBalance) return;
+    const result = onSave({ id: contact?.id || `c-${Date.now()}`, name: name.trim(), phone: phone.trim() || "No phone added", type, balance: Number(balance || 0) }, contact);
+    if (result?.ok === false) return;
     onOpenChange(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
-      <DialogSurface className="form-dialog">
+      <DialogSurface className={page ? "form-dialog route-form-dialog" : "form-dialog"}>
         <DialogBody>
-          <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close contact dialog" onClick={() => onOpenChange(false)} />}>
-            {isEditing ? `Edit ${label}` : `Add ${label}`}
-          </DialogTitle>
+          <EntryDialogTitle page={page} title={isEditing ? `Edit ${label}` : `Add ${label}`} backLabel="Back to contacts" closeLabel="Close contact dialog" onClose={() => onOpenChange(false)} />
           <DialogContent>
             <Text className="dialog-helper">A name is enough to start. Phone and opening balance are optional.</Text>
             <div className="form-grid">
               <Field className="full-field" label="Name" required>
-                <Input autoFocus value={name} onChange={(_, data) => setName(data.value)} placeholder={`Enter ${label} name`} />
+                <Input autoFocus value={name} maxLength={100} onChange={(_, data) => setName(data.value)} placeholder={`Enter ${label} name`} />
               </Field>
               <Field label="Contact type">
                 <Dropdown value={typeLabel} selectedOptions={[type]} onOptionSelect={(_, data) => setType(data.optionValue)}>
@@ -1297,16 +1432,16 @@ function ContactDialog({ open, defaultType, contact, onOpenChange, onSave }) {
                 </Dropdown>
               </Field>
               <Field label="Phone">
-                <Input type="tel" inputMode="tel" value={phone} onChange={(_, data) => setPhone(data.value)} placeholder="Optional" />
+                <Input type="tel" inputMode="tel" value={phone} maxLength={32} onChange={(_, data) => setPhone(data.value)} placeholder="Optional" />
               </Field>
-              <Field className="full-field" label={isEditing ? "Balance (PKR)" : "Opening balance (PKR)"} hint="Leave at zero if nothing is owed">
+              <Field className="full-field" label={isEditing ? "Balance (PKR)" : "Opening balance (PKR)"} hint="Positive means they owe you. Use a minus sign when you owe them." validationState={validBalance ? "none" : "error"} validationMessage={validBalance ? undefined : "Enter a valid amount or leave this blank."}>
                 <Input type="number" inputMode="decimal" value={balance} onChange={(_, data) => setBalance(data.value)} placeholder="0" />
               </Field>
             </div>
           </DialogContent>
           <DialogActions>
             <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button appearance="primary" disabled={!name.trim()} onClick={submit}>{isEditing ? "Save changes" : `Save ${label}`}</Button>
+            <Button appearance="primary" disabled={!name.trim() || !validBalance} onClick={submit}>{isEditing ? "Save changes" : `Save ${label}`}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>
@@ -1314,11 +1449,18 @@ function ContactDialog({ open, defaultType, contact, onOpenChange, onSave }) {
   );
 }
 
-function JournalDialog({ open, onOpenChange, onAdd }) {
+function JournalDialog({ open, onOpenChange, onAdd, page = false }) {
   const [memo, setMemo] = useState("");
   const [amount, setAmount] = useState("");
   const [debit, setDebit] = useState("Operating Expenses");
   const [credit, setCredit] = useState("Cash on Hand");
+  useEffect(() => {
+    if (!open) return;
+    setMemo("");
+    setAmount("");
+    setDebit("Operating Expenses");
+    setCredit("Cash on Hand");
+  }, [open]);
   const canSave = Boolean(memo.trim()) && amount !== "" && Number(amount) > 0 && debit !== credit;
   const submit = () => {
     if (!canSave) return;
@@ -1328,14 +1470,14 @@ function JournalDialog({ open, onOpenChange, onAdd }) {
   };
   return (
     <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
-      <DialogSurface className="form-dialog">
+      <DialogSurface className={page ? "form-dialog route-form-dialog" : "form-dialog"}>
         <DialogBody>
-          <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close journal dialog" onClick={() => onOpenChange(false)} />}>Manual journal entry</DialogTitle>
+          <EntryDialogTitle page={page} title="Manual journal entry" backLabel="Back to accounting" closeLabel="Close journal dialog" onClose={() => onOpenChange(false)} />
           <DialogContent>
             <Text className="dialog-helper">The same amount is debited from one account and credited to another, so the books stay balanced.</Text>
             <div className="form-grid">
               <Field className="full-field" label="Memo" required>
-                <Input autoFocus value={memo} onChange={(_, data) => setMemo(data.value)} placeholder="Reason for this entry" />
+                <Input autoFocus value={memo} maxLength={180} onChange={(_, data) => setMemo(data.value)} placeholder="Reason for this entry" />
               </Field>
               <Field label="Debit account">
                 <Dropdown value={debit} selectedOptions={[debit]} onOptionSelect={(_, data) => setDebit(data.optionValue)}>
@@ -1347,8 +1489,8 @@ function JournalDialog({ open, onOpenChange, onAdd }) {
                   {["Cash on Hand", "Bank Account", "Accounts Payable", "Owner Equity"].map((account) => <Option key={account} value={account}>{account}</Option>)}
                 </Dropdown>
               </Field>
-              <Field className="full-field" label="Balanced amount (PKR)" required>
-                <Input type="number" inputMode="decimal" min="0" value={amount} onChange={(_, data) => setAmount(data.value)} placeholder="0" />
+              <Field className="full-field" label="Balanced amount (PKR)" required validationState={amount !== "" && Number(amount) <= 0 ? "error" : "none"} validationMessage={amount !== "" && Number(amount) <= 0 ? "Enter an amount above zero." : undefined}>
+                <Input type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(_, data) => setAmount(data.value)} placeholder="0" />
               </Field>
             </div>
           </DialogContent>
@@ -1401,7 +1543,7 @@ function PurchaseDialog({ open, onOpenChange, products, suppliers, onCreateSuppl
           <DialogContent>
             {products.length ? (
               <>
-                <Text className="dialog-helper">Receive cartons, pieces, or items. The app converts them to individual item stock and recalculates average cost.</Text>
+                <Text className="dialog-helper">Receive cartons or pieces. The app calculates the internal quantity from the product packaging and recalculates average cost.</Text>
                 <div className="form-grid">
                   <div className="full-field">
                     <QuickPartyPicker label="Supplier" type="Supplier" contacts={suppliers} value={supplier} onChange={setSupplier} onCreate={onCreateSupplier} />
@@ -1431,7 +1573,7 @@ function PurchaseDialog({ open, onOpenChange, products, suppliers, onCreateSuppl
                       <Option value="Paid">Paid now</Option>
                     </Dropdown>
                   </Field>
-                  <div className="full-field purchase-total"><Text>{quantity} {saleUnitLabel(purchaseUnit, quantity).toLowerCase()} = {itemsReceived} individual items</Text><strong>{money(total)}</strong></div>
+                  <div className="full-field purchase-total"><Text>{quantity} {saleUnitLabel(purchaseUnit, quantity).toLowerCase()} received from the supplier</Text><strong>{money(total)}</strong></div>
                 </div>
               </>
             ) : <EmptyState icon={Box24Regular} title="Add a product first" description="Products must exist before stock can be purchased." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button>} />}
@@ -1447,11 +1589,14 @@ function PurchaseDialog({ open, onOpenChange, products, suppliers, onCreateSuppl
 }
 
 function AccountantApp() {
+  const [route, setRoute] = useState(() => readAppRoute());
   const [view, setView] = useState(() => readAppRoute().view);
+  const [clientReady, setClientReady] = useState(false);
   const [business, setBusiness] = useState("Bismillah G. Traders");
   const [sellerName, setSellerName] = useState("Store staff");
   const [products, setProducts] = useState(initialProducts);
   const [sales, setSales] = useState(initialSales);
+  const [inventoryEvents, setInventoryEvents] = useState([]);
   const [purchases, setPurchases] = useState(initialPurchases);
   const [journals, setJournals] = useState(initialJournals);
   const [contacts, setContacts] = useState(initialContacts);
@@ -1481,10 +1626,13 @@ function AccountantApp() {
   const [teamLoading, setTeamLoading] = useState(false);
   const routeReadyRef = useRef(false);
 
+  useEffect(() => { setClientReady(true); }, []);
+
   const writeRoute = useCallback((route, replace = false) => {
     if (typeof window === "undefined") return;
     const method = replace ? "replaceState" : "pushState";
     window.history[method]({ bgtAppRoute: true }, "", appRouteUrl(route));
+    setRoute(readAppRoute());
   }, []);
 
   const closeAllDialogs = useCallback(() => {
@@ -1500,7 +1648,6 @@ function AccountantApp() {
     setSelectedContact(null);
     setJournalOpen(false);
     setInviteOpen(false);
-    setProductReturnTo(null);
   }, []);
 
   const applyRoute = useCallback(() => {
@@ -1510,7 +1657,24 @@ function AccountantApp() {
     const sale = allSales.find((invoice) => invoice.id === route.record);
     const rawInvoice = sale?.databaseId ? teamInvoices.find((invoice) => invoice.id === sale.databaseId) : null;
 
+    const missingRecord = (route.dialog === "invoice" || route.dialog === "sale-edit") && !sale
+      || route.dialog === "product" && route.type === "edit" && !products.some((item) => item.id === route.record)
+      || route.dialog === "contact" && route.type === "edit" && !contacts.some((item) => (item.id || item.name) === route.record);
+    if (missingRecord) {
+      const notFoundRoute = { view: "not-found", dialog: "", record: "", kind: "", type: "", supplierId: "", page: false, invalidPath: window.location.pathname };
+      setRoute(notFoundRoute);
+      setView("not-found");
+      closeAllDialogs();
+      return;
+    }
+
+    setRoute(route);
     setView(route.view);
+    const keepsNestedDraft = route.dialog === "product"
+      || (route.dialog === "sale" && productReturnTo === "sale")
+      || (route.dialog === "sale-edit" && productReturnTo === "sale-edit")
+      || (route.dialog === "stock" && productReturnTo === "purchase");
+    if (!keepsNestedDraft) setProductReturnTo(null);
     closeAllDialogs();
 
     if (!route.dialog) return;
@@ -1549,7 +1713,7 @@ function AccountantApp() {
         : teamMembers.find((member) => (member.invitation_id || member.user_id || member.email) === route.record);
       if (item) setDeleteTarget({ kind: route.kind, item, rawInvoice });
     }
-  }, [closeAllDialogs, contacts, products, sales, teamInvoices, teamMembers]);
+  }, [closeAllDialogs, contacts, products, productReturnTo, sales, teamInvoices, teamMembers]);
 
   useEffect(() => {
     const route = readAppRoute();
@@ -1564,16 +1728,26 @@ function AccountantApp() {
 
   const navigateToView = useCallback((nextView) => {
     closeAllDialogs();
+    setProductReturnTo(null);
     setView(nextView);
+    setMoreOpen(false);
     writeRoute({ view: nextView });
   }, [closeAllDialogs, writeRoute]);
 
-  const openDialogRoute = useCallback((dialog, record = "", kind = "", type = "") => {
-    writeRoute({ view, dialog, record, kind, type });
+  const replaceView = useCallback((nextView) => {
+    closeAllDialogs();
+    setProductReturnTo(null);
+    setView(nextView);
+    setMoreOpen(false);
+    writeRoute({ view: nextView }, true);
+  }, [closeAllDialogs, writeRoute]);
+
+  const openDialogRoute = useCallback((dialog, record = "", kind = "", type = "", supplierId = "") => {
+    writeRoute({ view, dialog, record, kind, type, supplierId });
   }, [view, writeRoute]);
 
-  const replaceDialogRoute = useCallback((dialog, record = "", kind = "", type = "") => {
-    writeRoute({ view, dialog, record, kind, type }, true);
+  const replaceDialogRoute = useCallback((dialog, record = "", kind = "", type = "", supplierId = "") => {
+    writeRoute({ view, dialog, record, kind, type, supplierId }, true);
   }, [view, writeRoute]);
 
   const closeActiveDialog = useCallback(() => {
@@ -1590,7 +1764,7 @@ function AccountantApp() {
     if (supabase) return undefined;
     const stored = window.localStorage.getItem("bgt-books-v2");
     if (stored) {
-      try { const data = JSON.parse(stored); setProducts((data.products || initialProducts).map(normalizeProduct)); setSales(data.sales || initialSales); setPurchases(data.purchases || initialPurchases); setJournals(data.journals || initialJournals); setContacts(data.contacts || initialContacts); } catch { /* Ignore stale local data and keep the empty workspace. */ }
+      try { const data = JSON.parse(stored); setBusiness(data.business || "Bismillah G. Traders"); setProducts((data.products || initialProducts).map(normalizeProduct)); setSales(data.sales || initialSales); setInventoryEvents(data.inventoryEvents || []); setPurchases(data.purchases || initialPurchases); setJournals(data.journals || initialJournals); setContacts(data.contacts || initialContacts); } catch { /* Ignore stale local data and keep the empty workspace. */ }
     }
     setHydrated(true);
   }, []);
@@ -1629,9 +1803,17 @@ function AccountantApp() {
         if (snapshot?.payload?.products) {
           setProducts(snapshot.payload.products.map(normalizeProduct));
           setSales(snapshot.payload.sales || []);
+          setInventoryEvents(snapshot.payload.inventoryEvents || []);
           setPurchases(snapshot.payload.purchases || []);
           setJournals(snapshot.payload.journals || []);
           setContacts(snapshot.payload.contacts || initialContacts);
+        }
+        const { data: savedInventoryEvents } = await supabase.from("inventory_events").select("*").eq("business_id", activeBusiness.id).order("occurred_at", { ascending: false });
+        if (!cancelled && Array.isArray(savedInventoryEvents)) {
+          const snapshotEvents = snapshot?.payload?.inventoryEvents || [];
+          const mergedEvents = new Map(snapshotEvents.map((event) => [event.id, event]));
+          savedInventoryEvents.forEach((event) => mergedEvents.set(event.id, event));
+          setInventoryEvents([...mergedEvents.values()]);
         }
       } else if (resolvedRole === "salesperson") {
         const { data: catalog, error: catalogError } = await supabase.rpc("get_sales_catalog", { target_business_id: activeBusiness.id });
@@ -1650,20 +1832,20 @@ function AccountantApp() {
   }, []);
 
   useEffect(() => {
-    if (hydrated && !supabase) window.localStorage.setItem("bgt-books-v2", JSON.stringify({ products, sales, purchases, journals, contacts }));
-  }, [hydrated, products, sales, purchases, journals, contacts]);
+    if (hydrated && !supabase) window.localStorage.setItem("bgt-books-v2", JSON.stringify({ business, products, sales, inventoryEvents, purchases, journals, contacts }));
+  }, [business, contacts, hydrated, inventoryEvents, journals, products, purchases, sales]);
 
   useEffect(() => {
     if (!supabase || !cloudBusinessId || !cloudReady || !isManagerRole(memberRole)) return undefined;
     const timeout = window.setTimeout(() => {
       supabase.from("business_snapshots").upsert({
         business_id: cloudBusinessId,
-        payload: { products, sales, purchases, journals, contacts },
+        payload: { products, sales, inventoryEvents, purchases, journals, contacts },
         updated_at: new Date().toISOString(),
       }).then(({ error }) => { if (error) setNotice("Cloud sync paused. Your local copy is still safe in this browser."); });
     }, 450);
     return () => window.clearTimeout(timeout);
-  }, [cloudBusinessId, cloudReady, memberRole, products, sales, purchases, journals, contacts]);
+  }, [cloudBusinessId, cloudReady, inventoryEvents, memberRole, products, sales, purchases, journals, contacts]);
 
   useEffect(() => { if (!notice) return undefined; const timeout = window.setTimeout(() => setNotice(""), 3600); return () => window.clearTimeout(timeout); }, [notice]);
 
@@ -1718,14 +1900,32 @@ function AccountantApp() {
     });
     setNotice(`${contact.name} is ready to select.`);
   };
+  const adjustContactBalances = (changes) => {
+    const usable = changes.filter((change) => change.name && change.name !== "Walk-in customer" && Number(change.amount));
+    if (!usable.length) return;
+    setContacts((current) => current.map((contact) => {
+      const delta = usable
+        .filter((change) => contact.name.localeCompare(change.name, undefined, { sensitivity: "accent" }) === 0)
+        .reduce((sum, change) => sum + Number(change.amount), 0);
+      return delta ? { ...contact, balance: Math.round(((Number(contact.balance) || 0) + delta + Number.EPSILON) * 100) / 100 } : contact;
+    }));
+  };
   const saveContact = (contact, previous) => {
     if (!previous) { addContact(contact); return; }
+    if (contacts.some((item) => item.id !== contact.id && item.name.localeCompare(contact.name, undefined, { sensitivity: "accent" }) === 0)) {
+      setNotice("A contact with that name already exists. Choose a different name.");
+      return { ok: false };
+    }
     setContacts((current) => current.map((item) => item.id === contact.id ? contact : item));
     // Products remember their supplier by name, so a rename has to follow through to inventory.
     if (previous.name !== contact.name) {
-      setProducts((current) => current.map((item) => item.supplier === previous.name ? { ...item, supplier: contact.name } : item));
+      const sameName = (value) => value && value.localeCompare(previous.name, undefined, { sensitivity: "accent" }) === 0;
+      setProducts((current) => current.map((item) => sameName(item.supplier) ? { ...item, supplier: contact.name } : item));
+      setSales((current) => current.map((sale) => sameName(sale.customer) ? { ...sale, customer: contact.name } : sale));
+      setPurchases((current) => current.map((purchase) => sameName(purchase.supplier) ? { ...purchase, supplier: contact.name } : purchase));
     }
     setNotice(`${contact.name} updated.`);
+    return { ok: true };
   };
   const openContact = (type) => {
     setContactType(type);
@@ -1737,20 +1937,20 @@ function AccountantApp() {
     setSelectedContact(contact);
     setContactType(contact.type);
     setContactOpen(true);
-    openDialogRoute("contact", contact.id || contact.name, "", "edit");
+    openDialogRoute("contact", contact.id || contact.name, contact.type, "edit");
   };
   const changeContactDialog = (isOpen) => {
     if (isOpen) { setContactOpen(true); return; }
     closeActiveDialog();
   };
-  const openProduct = (returnTo = null) => {
+  const openProduct = (returnTo = null, supplierId = "") => {
     if (returnTo === "sale") setSaleOpen(false);
     if (returnTo === "sale-edit") setSaleEditOpen(false);
     if (returnTo === "purchase") setPurchaseOpen(false);
-    setProductReturnTo(null);
+    setProductReturnTo(returnTo);
     setSelectedProduct(null);
     setProductOpen(true);
-    openDialogRoute("product", "", "", "new");
+    openDialogRoute("product", "", "", "new", supplierId);
   };
   const editProduct = (product) => {
     setSelectedProduct(product);
@@ -1763,7 +1963,7 @@ function AccountantApp() {
     closeActiveDialog();
   };
   const saveProduct = (product) => {
-    const normalizedProduct = normalizeProduct(product);
+    const normalizedProduct = normalizeProduct(selectedProduct ? { ...selectedProduct, ...product } : product);
     if (!selectedProduct) {
       setProducts((current) => [normalizedProduct, ...current]);
       setNotice(`${normalizedProduct.name} added to inventory.`);
@@ -1775,7 +1975,7 @@ function AccountantApp() {
     setProducts((current) => current.map((item) => item.id === normalizedProduct.id ? normalizedProduct : item));
     if (stockDifference !== 0) {
       const adjustmentValue = Math.abs(stockDifference * unitCost(normalizedProduct));
-      setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Stock adjustment for ${normalizedProduct.name} / ${previousStock} items to ${nextStock} items`, debit: adjustmentValue, credit: adjustmentValue, state: "Posted" }, ...current]);
+      setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Stock adjustment for ${normalizedProduct.name} / ${stockCartons({ ...normalizedProduct, stock: previousStock })} cartons to ${stockCartons(normalizedProduct)} cartons`, debit: adjustmentValue, credit: adjustmentValue, state: "Posted" }, ...current]);
     }
     setNotice(stockDifference === 0 ? `${normalizedProduct.name} updated.` : `${normalizedProduct.name} updated. Stock adjustment recorded.`);
   };
@@ -1802,7 +2002,7 @@ function AccountantApp() {
     const { kind, item, rawInvoice } = deleteTarget;
     if (kind === "salesperson") {
       const removed = await revokeSalesperson(item);
-      if (removed) closeActiveDialog();
+      if (removed) replaceView("sales-team");
       return;
     }
     if (kind === "sale") {
@@ -1826,13 +2026,20 @@ function AccountantApp() {
           const line = saleItems.find((li) => (li.productId || li.id) === product.id);
           return line ? { ...product, stock: Number(product.stock || 0) + itemQuantityForLine(line, product) } : product;
         }));
+        if (item.status === "Due") adjustContactBalances([{ name: item.customer, amount: -(Number(item.amount) || 0) }]);
         setSales((current) => current.filter((s) => s.id !== item.id));
         setNotice(`${item.id} deleted.`);
       }
-      closeActiveDialog();
+      replaceView("sales");
       return;
     }
     if (kind === "contact") {
+      const hasOutstandingTeamInvoices = teamInvoices.some((inv) => inv.customer_name === item.name && String(inv.status).toLowerCase() === "due");
+      if (Math.abs(Number(item.balance) || 0) > 0 || hasOutstandingTeamInvoices) {
+        setNotice(`${item.name} has an outstanding balance. Settle it before deleting this contact.`);
+        closeActiveDialog();
+        return;
+      }
       setContacts((current) => current.filter((contact) => (contact.id || contact.name) !== (item.id || item.name)));
       // Anything that pointed at this supplier falls back to the unassigned placeholder.
       setProducts((current) => current.map((product) => product.supplier === item.name ? { ...product, supplier: "Not assigned" } : product));
@@ -1840,10 +2047,11 @@ function AccountantApp() {
       setProducts((current) => current.filter((product) => product.id !== item.id));
     }
     setNotice(`${item.name} deleted. Existing records were kept.`);
-    closeActiveDialog();
+    replaceView(readAppRoute().view);
   };
   const openSaleDialog = () => {
     setSaleOpen(true);
+    setMoreOpen(false);
     openDialogRoute("sale");
   };
   const changeSaleDialog = (isOpen) => {
@@ -1896,11 +2104,115 @@ function AccountantApp() {
     const items = cart.map((item) => serializeSaleLine(item));
     const invoice = { id, seller, customer, items, amount: total, subtotal: total, status: method === "Credit" ? "Due" : "Paid", method, time: nowTime(), date: new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short" }).format(createdAt), createdAt: createdAt.toISOString() };
     setSales((current) => [invoice, ...current]);
+    if (invoice.status === "Due") adjustContactBalances([{ name: customer, amount: total }]);
     setProducts((current) => current.map((product) => { const item = cart.find((line) => line.id === product.id); return item ? { ...product, stock: Math.max(0, Number(product.stock || 0) - itemQuantityForLine(item, product)) } : product; }));
     setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Sales invoice ${id} / revenue ${money(total)} / COGS ${money(cost)}`, debit: total + cost, credit: total + cost, state: "Posted" }, ...current]);
     setSelectedInvoice(invoice);
     replaceDialogRoute("invoice", invoice.id);
     setNotice(`${id} posted. Inventory and ledger were updated.`);
+  };
+  const storeInventoryEvent = async ({ eventType, product, quantity, amount = 0, sourceSaleId = "", customer = "", note = "" }) => {
+    const localId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `inventory-event-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const quantityDelta = eventType === "sale" ? -quantity : eventType === "refund" ? quantity : 0;
+    const damagedQuantity = eventType === "damage_return" ? quantity : 0;
+    const localEvent = {
+      id: localId,
+      eventType,
+      productId: product.id,
+      quantity,
+      quantityDelta,
+      damagedQuantity,
+      amount,
+      sourceSaleId,
+      customerName: customer || null,
+      notes: note || null,
+      occurredAt: new Date().toISOString(),
+    };
+    setInventoryEvents((current) => [localEvent, ...current]);
+    if (!supabase || !cloudReady || !cloudBusinessId) return true;
+    const { data, error } = await supabase.from("inventory_events").insert({
+      business_id: cloudBusinessId,
+      product_id: product.id,
+      event_type: eventType,
+      quantity_delta: quantityDelta,
+      damaged_quantity_delta: damagedQuantity,
+      amount,
+      source_sale_id: sourceSaleId || null,
+      customer_name: customer || null,
+      notes: note || null,
+      metadata: { product_name: product.name, supplier: product.supplier || "Not assigned" },
+      occurred_at: localEvent.occurredAt,
+    }).select().single();
+    if (error) return false;
+    if (data) setInventoryEvents((current) => current.map((event) => event.id === localId ? data : event));
+    return true;
+  };
+  const recordInventoryTransaction = async ({ type, product, quantity, customer, sourceSale }) => {
+    const currentProduct = products.find((item) => item.id === product?.id);
+    const requestedQuantity = Math.max(0, Math.floor(Number(quantity) || 0));
+    if (!currentProduct || requestedQuantity < 1) {
+      setNotice("Choose a valid product and quantity.");
+      return false;
+    }
+    if (type === "sale") {
+      if (Number(currentProduct.stock) < requestedQuantity) {
+        setNotice("There is not enough stock for that sale.");
+        return false;
+      }
+      const id = nextReference("SAL", sales);
+      const createdAt = new Date();
+      const line = serializeSaleLine({ ...currentProduct, cartonQuantity: 0, pieceQuantity: 0, itemQuantity: requestedQuantity }, currentProduct);
+      const total = Number(line.lineTotal) || 0;
+      const invoice = {
+        id,
+        seller: sellerName,
+        customer: customer || "Walk-in customer",
+        items: [line],
+        amount: total,
+        subtotal: total,
+        status: "Paid",
+        method: "Cash",
+        time: nowTime(),
+        date: new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short" }).format(createdAt),
+        createdAt: createdAt.toISOString(),
+      };
+      setSales((current) => [invoice, ...current]);
+      setProducts((current) => current.map((item) => item.id === currentProduct.id ? { ...item, stock: Math.max(0, Number(item.stock) - requestedQuantity) } : item));
+      setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Sales invoice ${id} recorded from the inventory workspace`, debit: total, credit: total, state: "Posted" }, ...current]);
+      const audited = await storeInventoryEvent({ eventType: "sale", product: currentProduct, quantity: requestedQuantity, amount: total, customer: invoice.customer, sourceSaleId: id, note: "Sale recorded from inventory workspace" });
+      setNotice(audited ? `${id} recorded. Stock and supplier analytics are updated.` : `${id} recorded. The local workspace updated, but the cloud audit entry needs to sync.`);
+      return true;
+    }
+
+    if (!sourceSale) {
+      setNotice("Choose the original sale before processing a return.");
+      return false;
+    }
+    const sourceLine = (sourceSale.items || []).find((line) => (line.productId || line.id) === currentProduct.id);
+    const soldQuantity = sourceLine ? itemQuantityForLine(sourceLine, currentProduct) : 0;
+    const previouslyReturned = inventoryEvents.filter((event) => (event.productId || event.product_id) === currentProduct.id && (event.sourceSaleId || event.source_sale_id) === sourceSale.id && ["refund", "damage_return"].includes(event.eventType || event.event_type)).reduce((sum, event) => {
+      const localQuantity = event.quantity;
+      const stockQuantity = Math.abs(Number(event.quantity_delta) || 0);
+      const damagedQuantity = Math.abs(Number(event.damagedQuantity ?? event.damaged_quantity_delta) || 0);
+      return sum + (localQuantity === undefined || localQuantity === null ? stockQuantity || damagedQuantity : Math.abs(Number(localQuantity) || 0));
+    }, 0);
+    if (!sourceLine || requestedQuantity > soldQuantity - previouslyReturned) {
+      setNotice("That return quantity is higher than the quantity remaining on the sale.");
+      return false;
+    }
+    const refundAmount = Math.round(((Number(sourceLine.lineTotal) || 0) / Math.max(1, soldQuantity) * requestedQuantity + Number.EPSILON) * 100) / 100;
+    const returnCustomer = sourceSale.customer || "Walk-in customer";
+    if (type === "refund") {
+      setProducts((current) => current.map((item) => item.id === currentProduct.id ? { ...item, stock: Number(item.stock) + requestedQuantity } : item));
+    } else {
+      setProducts((current) => current.map((item) => item.id === currentProduct.id ? { ...item, damagedStock: Number(item.damagedStock || 0) + requestedQuantity } : item));
+    }
+    if (sourceSale.status === "Due") adjustContactBalances([{ name: returnCustomer, amount: -refundAmount }]);
+    const outcome = type === "refund" ? "Customer return to stock" : "Damaged customer return";
+    setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `${outcome} for ${currentProduct.name} from ${sourceSale.id}`, debit: refundAmount, credit: refundAmount, state: "Posted" }, ...current]);
+    const audited = await storeInventoryEvent({ eventType: type, product: currentProduct, quantity: requestedQuantity, amount: refundAmount, sourceSaleId: sourceSale.id, customer: returnCustomer, note: outcome });
+    setNotice(audited ? `${outcome} recorded. Inventory and analytics are updated.` : `${outcome} recorded locally. The cloud audit entry needs to sync.`);
+    return true;
   };
   const postSalespersonSale = async ({ cart, customer, method }) => {
     if (!supabase || !cloudBusinessId) {
@@ -1957,7 +2269,9 @@ function AccountantApp() {
     const receiptLines = lines.map((line) => ({ ...line, ...calculateStockReceiptLine(line, line) }));
     const receivedItems = receiptLines.reduce((sum, line) => sum + line.quantityInItems, 0);
     const receiptTotal = Math.round((Number(total) + Number.EPSILON) * 100) / 100;
-    setPurchases((current) => [{ id, supplier, product: receiptLines.map((line) => line.name).join(", "), unit: receiptLines.length === 1 ? receiptLines[0].unit : `${receiptLines.length} products`, quantity: receivedItems, quantityInItems: receivedItems, amount: receiptTotal, status, date: "Today", lines: receiptLines }, ...current]);
+    const createdAt = new Date();
+    setPurchases((current) => [{ id, supplier, product: receiptLines.map((line) => line.name).join(", "), unit: receiptLines.length === 1 ? receiptLines[0].unit : `${receiptLines.length} products`, quantity: receivedItems, quantityInItems: receivedItems, amount: receiptTotal, status, date: new Intl.DateTimeFormat("en-PK", { dateStyle: "medium" }).format(createdAt), createdAt: createdAt.toISOString(), lines: receiptLines }, ...current]);
+    if (status === "Due") adjustContactBalances([{ name: supplier, amount: -receiptTotal }]);
     setProducts((current) => current.map((product) => {
       const line = receiptLines.find((entry) => entry.id === product.id);
       if (!line) return product;
@@ -2047,6 +2361,10 @@ function AccountantApp() {
       subtotal: total,
     };
     setSales((current) => current.map((s) => s.id === sale.id ? updatedSale : s));
+    adjustContactBalances([
+      ...(sale.status === "Due" ? [{ name: sale.customer, amount: -(Number(sale.amount) || 0) }] : []),
+      ...(updatedSale.status === "Due" ? [{ name: updatedSale.customer, amount: Number(updatedSale.amount) || 0 }] : []),
+    ]);
     // Restore old stock, then decrement with new quantities
     setProducts((current) => current.map((product) => {
       const oldLine = oldItems.find((item) => (item.productId || item.id) === product.id);
@@ -2065,58 +2383,169 @@ function AccountantApp() {
 
   const openDeleteDialog = (kind, item, rawInvoice = null) => {
     setDeleteTarget({ kind, item, rawInvoice });
-    openDialogRoute("delete", item.invitation_id || item.user_id || item.id || item.name || item.email, kind);
+    const record = item.invitation_id || item.user_id || item.id || item.name || item.email;
+    if (readAppRoute().dialog === "invoice") replaceDialogRoute("delete", record, kind);
+    else openDialogRoute("delete", record, kind);
+  };
+  const saveBusinessName = async (nextName) => {
+    if (supabase && cloudBusinessId) {
+      const { error } = await supabase.from("businesses").update({ name: nextName }).eq("id", cloudBusinessId);
+      if (error) return { ok: false, message: "The business name could not be saved. Check your connection and try again." };
+    }
+    setBusiness(nextName);
+    setNotice("Business name updated.");
+    return { ok: true, message: "Business name updated." };
+  };
+  const exportBackup = () => {
+    const backup = {
+      format: "bgt-books-v2",
+      exportedAt: new Date().toISOString(),
+      business,
+      products,
+      sales,
+      teamInvoices,
+      purchases,
+      journals,
+      contacts,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${business.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "store"}-backup-${localDayKey(new Date())}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setNotice("Backup downloaded.");
   };
   const handleDeleteSale = (sale, rawInvoice = null) => openDeleteDialog("sale", sale, rawInvoice);
   const manager = isManagerRole(memberRole);
   const salesperson = memberRole === "salesperson";
-  const visibleNav = manager ? nav : nav.filter((item) => item.id === "sales");
-  const passcodeNav = { id: "settings", label: "Passcode", icon: Settings24Regular };
-  const mobileItems = salesperson
-    ? [...visibleNav, passcodeNav]
-    : [nav.find((item) => item.id === "overview"), nav.find((item) => item.id === "sales"), nav.find((item) => item.id === "sales-team"), nav.find((item) => item.id === "inventory"), { id: "settings", label: "Settings", icon: Settings24Regular }].filter(Boolean);
+  const visibleNav = manager ? nav : [{ id: "sales", label: "Sales", icon: Receipt24Regular }];
+  const [moreOpen, setMoreOpen] = useState(false);
+  const mobilePrimaryNav = manager ? nav.filter((item) => ["overview", "sales", "inventory"].includes(item.id)) : visibleNav;
+  const mobileMoreNav = manager ? [nav.find((item) => item.id === "purchases"), ...moreNav] : [];
+  const desktopMoreActive = moreOpen || moreNav.some((item) => item.id === view);
+  const mobileMoreActive = moreOpen || mobileMoreNav.some((item) => item.id === view);
+  useEffect(() => {
+    if (!moreOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setMoreOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [moreOpen]);
+  useEffect(() => {
+    const returnedToDraft = (route.dialog === "sale" && productReturnTo === "sale")
+      || (route.dialog === "sale-edit" && productReturnTo === "sale-edit")
+      || (route.dialog === "stock" && productReturnTo === "purchase");
+    if (!returnedToDraft) return undefined;
+    const frame = window.requestAnimationFrame(() => setProductReturnTo(null));
+    return () => window.cancelAnimationFrame(frame);
+  }, [productReturnTo, route.dialog]);
 
-  if (supabase && !hydrated) return <main className="auth-loading"><span></span><span></span><span></span></main>;
+  if (!clientReady || (supabase && !hydrated)) return <main className="auth-loading"><span></span><span></span><span></span></main>;
+
+  const workspaceCanManage = isManagerRole(memberRole);
+  const workspaceSales = [...sales, ...teamInvoices.map(teamInvoiceToSale).filter((invoice) => !sales.some((sale) => sale.id === invoice.id))];
+  const recordWorkspaceTransaction = async (transaction) => {
+    if (memberRole === "salesperson") {
+      if (transaction.type !== "sale") {
+        setNotice("Only a manager can process refunds or damaged returns.");
+        return false;
+      }
+      const product = products.find((item) => item.id === transaction.product.id);
+      if (!product || Number(product.stock) < transaction.quantity) {
+        setNotice("There is not enough stock for that sale.");
+        return false;
+      }
+      return postSalespersonSale({
+        cart: [{ ...product, cartonQuantity: 0, pieceQuantity: 0, itemQuantity: transaction.quantity }],
+        customer: transaction.customer || "Walk-in customer",
+        method: "Cash",
+      });
+    }
+    if (!workspaceCanManage) {
+      setNotice("Your account does not have permission to change inventory.");
+      return false;
+    }
+    return recordInventoryTransaction(transaction);
+  };
+
+  return <>
+    <InventoryWorkspace
+      business={business}
+      products={products}
+      sales={workspaceSales}
+      inventoryEvents={inventoryEvents}
+      onRecordTransaction={recordWorkspaceTransaction}
+      onReceiveStock={workspaceCanManage ? openStockDialog : undefined}
+      onAddProduct={workspaceCanManage ? () => openProduct() : undefined}
+      onEditProduct={workspaceCanManage ? editProduct : undefined}
+      canManage={workspaceCanManage}
+    />
+    {workspaceCanManage ? <>
+      <ProductDialog open={productOpen} product={selectedProduct} defaultSupplier={suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || "Not assigned"} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
+      <AddStockDialog open={purchaseOpen} defaultSupplier="" onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
+    </> : null}
+    {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
+  </>;
 
   const content = {
-    overview: <Dashboard sales={sales} products={products} onSell={openSaleDialog} onAddStock={openStockDialog} onAddProduct={() => openProduct()} onAddExpense={openExpenseDialog} setView={navigateToView} />,
+    overview: <Dashboard sales={sales} teamSales={teamInvoices.map(teamInvoiceToSale)} products={products} contacts={contacts} onSell={openSaleDialog} onAddStock={openStockDialog} onAddProduct={() => openProduct()} onAddExpense={openExpenseDialog} setView={navigateToView} />,
     sales: <SalesView sales={sales} personal={salesperson} onSell={openSaleDialog} onOpenInvoice={openInvoice} onEditSale={handleEditSale} onDeleteSale={handleDeleteSale} />,
     purchases: <PurchasesView purchases={purchases} onPurchase={openStockDialog} />,
     inventory: <InventoryView products={products} onAddStock={openStockDialog} onAddProduct={() => openProduct()} onEditProduct={editProduct} onDeleteProduct={(product) => openDeleteDialog("product", product)} />,
     contacts: <ContactsView contacts={contacts} onAddCustomer={() => openContact("Customer")} onAddSupplier={() => openContact("Supplier")} onEditContact={editContact} onDeleteContact={(contact) => openDeleteDialog("contact", contact)} />,
-    suppliers: <SuppliersView contacts={contacts} onAddSupplier={() => openContact("Supplier")} onEditContact={editContact} onDeleteContact={(contact) => openDeleteDialog("contact", contact)} />,
+    suppliers: <SuppliersView contacts={contacts} onAddSupplier={() => openContact("Supplier")} onAddProduct={(supplier) => openProduct(null, supplier.id || supplier.name)} onEditContact={editContact} onDeleteContact={(contact) => openDeleteDialog("contact", contact)} />,
     accounting: <AccountingView journals={journals} onJournal={openJournalDialog} onExpense={openExpenseDialog} />,
-    reports: <ReportsView />,
-    "sales-team": <SalesTeamView members={teamMembers} invoices={teamInvoices} cloudReady={cloudReady} loading={teamLoading} inviteOpen={inviteOpen} onInviteOpenChange={changeInviteDialog} onInvite={inviteSalesperson} onRemove={(member) => openDeleteDialog("salesperson", member)} onRefresh={refreshSalesTeam} onOpenInvoice={openInvoice} onEditSale={handleEditSale} onDeleteSale={handleDeleteSale} />,
-    settings: <SettingsView cloudReady={cloudReady} canManage={manager} />,
+    reports: <ReportsView setView={navigateToView} />,
+    "sales-team": <SalesTeamView members={teamMembers} invoices={teamInvoices} cloudReady={cloudReady} loading={teamLoading} inviteOpen={inviteOpen} invitePage={route.page && route.dialog === "invite"} onInviteOpenChange={changeInviteDialog} onInvite={inviteSalesperson} onRemove={(member) => openDeleteDialog("salesperson", member)} onRefresh={refreshSalesTeam} onOpenInvoice={openInvoice} onEditSale={handleEditSale} onDeleteSale={handleDeleteSale} />,
+    settings: <SettingsView cloudReady={cloudReady} canManage={manager} canEditBusiness={!supabase || memberRole === "owner"} business={business} onSaveBusiness={saveBusinessName} onExport={exportBackup} />,
+    "not-found": <NotFoundView onGoHome={() => navigateToView("overview")} />,
   }[view];
 
-  return <main className="app-shell">
+  const allNavItems = [...nav, ...moreNav];
+
+  return <main className={route.page ? "app-shell route-page-shell" : "app-shell"}>
+    <a className="skip-link" href="#main-content" onClick={(event) => {
+      event.preventDefault();
+      const main = document.getElementById("main-content");
+      if (main) {
+        main.focus({ preventScroll: false });
+        window.history.replaceState(window.history.state, "", "#main-content");
+      }
+    }}>Skip to main content</a>
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark"><Building24Regular /></span><div><strong>Bismillah G.</strong><Text>Store accountant</Text></div></div>
-      <button className="business-switcher" onClick={() => !cloudReady && setBusiness(business === "Bismillah G. Traders" ? "Bismillah G. Mart" : "Bismillah G. Traders")}><span>{business.slice(0, 1)}</span><div><strong>{business}</strong><Text>PKR / Current period</Text></div><ChevronDown16Regular /></button>
-      <nav className="sidebar-nav">{visibleNav.map((item) => {
+      <button className="business-switcher" aria-label="Open business settings" onClick={() => navigateToView("settings")}><span>{business.slice(0, 1)}</span><div><strong>{business}</strong><Text>PKR / Current period</Text></div><Settings24Regular /></button>
+      <nav className="sidebar-nav" aria-label="Main navigation">{visibleNav.map((item) => {
         const Icon = item.icon;
         return <button className={view === item.id ? "nav-item active" : "nav-item"} onClick={() => navigateToView(item.id)} key={item.id}><Icon /><span>{item.label}</span>{item.id === "inventory" && lowStockCount ? <Badge appearance="filled" color="warning">{lowStockCount}</Badge> : null}</button>;
-      })}</nav>
-      <div className="sidebar-bottom"><button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => navigateToView("settings")}><Settings24Regular /><span>{manager ? "Settings" : "Passcode"}</span></button><div className="owner"><span>{sellerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{sellerName}</strong><Text>{salesperson ? "Salesperson" : "Owner"}</Text></div></div></div>
+      })}
+      {manager ? <div className="more-nav-wrapper"><button className={`nav-item more-toggle ${desktopMoreActive ? "active" : ""} ${moreOpen ? "expanded" : ""}`} aria-expanded={moreOpen} aria-controls="desktop-more-menu" onClick={() => setMoreOpen((prev) => !prev)}><Navigation24Regular /><span>More</span><ChevronDown16Regular /></button>
+      {moreOpen ? <div className="more-dropdown" id="desktop-more-menu">{moreNav.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "nav-item active" : "nav-item"} onClick={() => { navigateToView(item.id); setMoreOpen(false); }} key={item.id}><Icon /><span>{item.label}</span></button>; })}</div> : null}</div> : null}
+      </nav>
+      <div className="sidebar-bottom">{manager ? <button className="nav-item sell-button" onClick={openSaleDialog}><Add24Regular /><span>New sale</span></button> : null}<div className="owner"><span>{sellerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{sellerName}</strong><Text>{salesperson ? "Salesperson" : "Owner"}</Text></div></div></div>
     </aside>
-    <section className="mobile-bar"><div className="brand-mark"><Building24Regular /></div><Text>{business}</Text><Button appearance="subtle" icon={<Settings24Regular />} aria-label="Open app settings" onClick={() => navigateToView("settings")} /></section>
+    <section className="mobile-bar"><div className="brand-mark"><Building24Regular /></div><Text>{business}</Text></section>
     <section className="workspace">
-      <header className="topbar"><div className="crumb"><Text>{salesperson ? "My sales workspace" : "Business ledger"}</Text><span>/</span><strong>{nav.find((item) => item.id === view)?.label || "Settings"}</strong></div><div className="top-actions"><div className={cloudReady ? "sync-state synced" : "sync-state"}><span></span>{cloudReady ? "Cloud sync active" : "Saved locally"}</div></div></header>
-      <div className="page-content">{content}</div>
+      <header className="topbar"><div className="crumb"><Text>{salesperson ? "My sales workspace" : "Business ledger"}</Text><span>/</span><strong>{view === "not-found" ? "Page not found" : allNavItems.find((item) => item.id === view)?.label || "Settings"}</strong></div><div className="top-actions"><div className={cloudReady ? "sync-state synced" : "sync-state"}><span></span>{cloudReady ? "Cloud sync active" : "Saved locally"}</div></div></header>
+      <div className="page-content" id="main-content" tabIndex="-1">{content}</div>
     </section>
-    <nav className={salesperson ? "mobile-nav salesperson-mobile-nav" : "mobile-nav"}>{mobileItems.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => navigateToView(item.id)}><Icon /><span>{item.label}</span></button>; })}<button className="mobile-sell" onClick={openSaleDialog}><Add24Regular /><span>Sell</span></button></nav>
+    <nav className={salesperson ? "mobile-nav salesperson-mobile-nav" : "mobile-nav"} aria-label="Mobile navigation">{mobilePrimaryNav.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => navigateToView(item.id)}><Icon /><span>{item.label}</span></button>; })}{manager ? <button className={`mobile-nav-item ${mobileMoreActive ? "active" : ""}`} aria-expanded={moreOpen} aria-controls="mobile-more-menu" onClick={() => setMoreOpen((prev) => !prev)}><Navigation24Regular /><span>More</span></button> : null}<button className="mobile-sell" onClick={openSaleDialog}><Add24Regular /><span>Sell</span></button></nav>
+    {moreOpen ? <div className="mobile-overlay" onClick={() => setMoreOpen(false)}><nav className="mobile-menu" id="mobile-more-menu" aria-label="More navigation" onClick={(e) => e.stopPropagation()}>{mobileMoreNav.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => { navigateToView(item.id); setMoreOpen(false); }}><Icon /><span>{item.label}</span></button>; })}</nav></div> : null}
     {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
-    <EnhancedSaleDialog open={saleOpen} onOpenChange={changeSaleDialog} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={manager ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
-    <EnhancedSaleEditDialog open={saleEditOpen} onOpenChange={changeSaleEditDialog} products={products} customers={customers} sale={editingSale?.sale} defaultSeller={sellerName} onCreateCustomer={addContact} onAddProduct={manager ? () => openProduct("sale-edit") : undefined} onComplete={handleUpdateSale} />
-    <InvoiceDialog invoice={selectedInvoice} business={business} busy={invoiceBusy} onOpenChange={closeInvoice} onPrint={handleInvoicePrint} onDownload={handleInvoiceDownload} onEdit={selectedInvoice ? () => handleEditSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((inv) => inv.id === selectedInvoice.databaseId) : null) : undefined} onDelete={selectedInvoice ? () => handleDeleteSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((inv) => inv.id === selectedInvoice.databaseId) : null) : undefined} />
-    {manager ? <><ProductDialog open={productOpen} product={selectedProduct} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
+    <EnhancedSaleDialog page={route.page && route.dialog === "sale"} preserveDraft={productReturnTo === "sale"} open={saleOpen} onOpenChange={changeSaleDialog} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={manager ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
+    <EnhancedSaleEditDialog page={route.page && route.dialog === "sale-edit"} preserveDraft={productReturnTo === "sale-edit"} open={saleEditOpen} onOpenChange={changeSaleEditDialog} products={products} customers={customers} sale={editingSale?.sale} defaultSeller={sellerName} onCreateCustomer={addContact} onAddProduct={manager ? () => openProduct("sale-edit") : undefined} onComplete={handleUpdateSale} />
+    <InvoiceDialog invoice={selectedInvoice} business={business} busy={invoiceBusy} onOpenChange={closeInvoice} onPrint={handleInvoicePrint} onDownload={handleInvoiceDownload} onEdit={selectedInvoice && selectedInvoice.status !== "Void" ? () => handleEditSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((inv) => inv.id === selectedInvoice.databaseId) : null) : undefined} onDelete={selectedInvoice && selectedInvoice.status !== "Void" ? () => handleDeleteSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((inv) => inv.id === selectedInvoice.databaseId) : null) : undefined} />
+    {manager ? <><ProductDialog open={productOpen} product={selectedProduct} page={route.page && route.dialog === "product"} defaultSupplier={suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || (route.supplierId && !selectedProduct ? route.supplierId : "Not assigned")} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
     <ConfirmDeleteDialog target={deleteTarget} onOpenChange={(isOpen) => { if (!isOpen) closeActiveDialog(); }} onConfirm={confirmDelete} />
-    <ExpenseDialog open={expenseOpen} onOpenChange={changeExpenseDialog} onAdd={postExpense} />
-    <ContactDialog open={contactOpen} defaultType={contactType} contact={selectedContact} onOpenChange={changeContactDialog} onSave={saveContact} />
-    <JournalDialog open={journalOpen} onOpenChange={changeJournalDialog} onAdd={postJournal} />
-    <AddStockDialog open={purchaseOpen} onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} /></> : null}
+    <ExpenseDialog page={route.page && route.dialog === "expense"} open={expenseOpen} onOpenChange={changeExpenseDialog} onAdd={postExpense} />
+    <ContactDialog open={contactOpen} page={route.page && route.dialog === "contact"} defaultType={contactType} contact={selectedContact} onOpenChange={changeContactDialog} onSave={saveContact} />
+    <JournalDialog page={route.page && route.dialog === "journal"} open={journalOpen} onOpenChange={changeJournalDialog} onAdd={postJournal} />
+    <AddStockDialog open={purchaseOpen} page={route.page && route.dialog === "stock"} preserveDraft={productReturnTo === "purchase"} defaultSupplier={suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || ""} onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} /></> : null}
   </main>;
 }
 

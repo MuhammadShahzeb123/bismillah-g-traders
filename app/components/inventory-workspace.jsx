@@ -26,6 +26,7 @@ import {
   Edit20Regular,
   Home24Regular,
   Receipt24Regular,
+  Search20Regular,
   Warning24Regular,
 } from "@fluentui/react-icons";
 
@@ -140,20 +141,23 @@ function ScopeStats({ products, activity }) {
   </div>;
 }
 
-function ProductNode({ product, activity, selected, onSelect, onSell }) {
+function ProductNode({ product, activity, selected, onSelect, onSell, onRestock, canManage }) {
   const lowStock = number(product.stock) <= number(product.reorder);
   return <article className={`tree-product ${selected ? "selected" : ""}`}>
     <button className="tree-product-main" type="button" onClick={() => onSelect(product)} aria-current={selected ? "page" : undefined}>
       <span className="tree-product-mark">{product.name.slice(0, 1).toUpperCase()}</span>
-      <span className="tree-product-copy"><strong>{product.name}</strong><small>{lowStock ? "Needs replenishment" : "Available to sell"}</small></span>
+      <span className="tree-product-copy"><strong>{product.name}</strong><small>{supplierName(product)} · {lowStock ? "Needs replenishment" : "Available to sell"}</small></span>
       <span className="tree-stock"><small>Stock</small><strong>{quantity(product.stock)}</strong></span>
     </button>
-    <button className="tree-sell-button" type="button" onClick={() => onSell(product)} aria-label={`Sell ${product.name}`}><Receipt24Regular /></button>
+    <div className="tree-product-actions">
+      <Button appearance="primary" size="small" onClick={() => onSell(product)}>Sell</Button>
+      {canManage ? <Button appearance="secondary" size="small" onClick={() => onRestock(product)}>Restock</Button> : null}
+    </div>
     {activity?.damagedUnits ? <span className="tree-damage-count" title="Damaged customer returns">{quantity(activity.damagedUnits)} damaged</span> : null}
   </article>;
 }
 
-function SupplierNode({ supplier, products, activity, expanded, selectedSupplier, selectedProductId, onToggle, onSelectSupplier, onSelectProduct, onSell }) {
+function SupplierNode({ supplier, products, activity, expanded, selectedSupplier, selectedProductId, onToggle, onSelectSupplier, onSelectProduct, onSell, onRestock, canManage }) {
   const supplierStock = products.reduce((sum, product) => sum + number(product.stock), 0);
   const supplierSales = products.reduce((sum, product) => {
     const metrics = activity.get(product.id);
@@ -169,7 +173,7 @@ function SupplierNode({ supplier, products, activity, expanded, selectedSupplier
       <span className="supplier-node-stock"><small>Stock</small><strong>{quantity(supplierStock)}</strong></span>
     </div>
     {expanded ? <div className="supplier-product-branch">
-      {products.map((product) => <ProductNode key={product.id} product={product} activity={activity.get(product.id)} selected={selectedProductId === product.id} onSelect={onSelectProduct} onSell={onSell} />)}
+      {products.map((product) => <ProductNode key={product.id} product={product} activity={activity.get(product.id)} selected={selectedProductId === product.id} onSelect={onSelectProduct} onSell={onSell} onRestock={onRestock} canManage={canManage} />)}
       <div className="supplier-node-foot"><span>Supplier sales</span><strong>{money.format(supplierSales)}</strong></div>
     </div> : null}
   </section>;
@@ -199,6 +203,7 @@ function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
   const [sourceSaleId, setSourceSaleId] = useState("");
   const [amount, setAmount] = useState("1");
   const [customer, setCustomer] = useState("");
+  const [productQuery, setProductQuery] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const type = state?.type || "sale";
@@ -211,6 +216,7 @@ function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
   const sourceAvailable = Math.max(0, lineQuantity(sourceLine) - returnedAlready);
   const isReturn = type !== "sale";
   const maximum = isReturn ? sourceAvailable : Math.max(0, number(selectedProduct?.stock));
+  const matchingProducts = products.filter((product) => !productQuery.trim() || [product.name, product.sku, product.supplier].some((value) => String(value || "").toLocaleLowerCase().includes(productQuery.trim().toLocaleLowerCase()))).slice(0, 8);
   const title = type === "sale" ? "Record sale" : type === "refund" ? "Return to stock" : "Damaged return";
   const helper = type === "sale"
     ? "The saved selling rate is used privately. This screen only shows stock quantities."
@@ -220,10 +226,11 @@ function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
 
   useEffect(() => {
     if (!state) return;
-    setProductId(state.product?.id || products[0]?.id || "");
+    setProductId(state.product?.id || "");
     setSourceSaleId("");
     setAmount("1");
     setCustomer("");
+    setProductQuery("");
     setMessage("");
     setBusy(false);
   }, [state, products]);
@@ -252,19 +259,15 @@ function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
         <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close" onClick={onClose} />}>{title}</DialogTitle>
         <DialogContent>
           <p className="inventory-dialog-copy">{helper}</p>
-          {!fixedProduct ? <Field label="Product" required>
-            <Dropdown value={selectedProduct?.name || ""} selectedOptions={[selectedProduct?.id || ""]} onOptionSelect={(_, data) => setProductId(data.optionValue)}>
-              {products.map((product) => <Option key={product.id} value={product.id}>{product.name}</Option>)}
-            </Dropdown>
-          </Field> : <div className="inventory-dialog-product"><span>{selectedProduct.name.slice(0, 1).toUpperCase()}</span><div><strong>{selectedProduct.name}</strong><small>{supplierName(selectedProduct)}</small></div><strong>{quantity(selectedProduct.stock)} in stock</strong></div>}
-          {isReturn ? <Field label="Original sale" required>
+          {!fixedProduct ? <><Field label="Find a product" required><Input aria-label="Find a product to sell" value={productQuery} onChange={(_, data) => setProductQuery(data.value)} placeholder="Type a product or supplier" autoFocus /></Field><div className="inventory-quick-product-list" aria-label="Matching products">{matchingProducts.length ? matchingProducts.map((product) => <button type="button" key={product.id} className={selectedProduct?.id === product.id ? "selected" : ""} onClick={() => { setProductId(product.id); setMessage(""); }}><span>{product.name.slice(0, 1).toUpperCase()}</span><div><strong>{product.name}</strong><small>{supplierName(product)} · {quantity(product.stock)} in stock</small></div></button>) : <p>No products match that search.</p>}</div>{selectedProduct ? <div className="inventory-dialog-product"><span>{selectedProduct.name.slice(0, 1).toUpperCase()}</span><div><strong>{selectedProduct.name}</strong><small>{supplierName(selectedProduct)}</small></div><strong>{quantity(selectedProduct.stock)} in stock</strong></div> : null}</> : <div className="inventory-dialog-product"><span>{selectedProduct.name.slice(0, 1).toUpperCase()}</span><div><strong>{selectedProduct.name}</strong><small>{supplierName(selectedProduct)}</small></div><strong>{quantity(selectedProduct.stock)} in stock</strong></div>}
+          {selectedProduct && isReturn ? <Field label="Original sale" required>
             <Dropdown value={sourceSale?.id || ""} selectedOptions={[sourceSale?.id || ""]} onOptionSelect={(_, data) => setSourceSaleId(data.optionValue)}>
               {returnSales.map((sale) => <Option key={sale.id} value={sale.id}>{sale.id} - {sale.customer || "Walk-in customer"}</Option>)}
             </Dropdown>
-          </Field> : <Field label="Customer" hint="Optional for a walk-in sale"><Input value={customer} maxLength={100} onChange={(_, data) => setCustomer(data.value)} placeholder="Walk-in customer" /></Field>}
-          {!returnSales.length && isReturn ? <p className="inventory-dialog-error">No completed sale for this product is available to return.</p> : <Field label={isReturn ? "Items returned" : "Items sold"} hint={`Maximum available: ${quantity(maximum)}`} required>
+          </Field> : selectedProduct ? <Field label="Customer" hint="Optional for a walk-in sale"><Input value={customer} maxLength={100} onChange={(_, data) => setCustomer(data.value)} placeholder="Walk-in customer" /></Field> : <p className="inventory-dialog-copy">Choose a product to continue.</p>}
+          {selectedProduct && !returnSales.length && isReturn ? <p className="inventory-dialog-error">No completed sale for this product is available to return.</p> : selectedProduct ? <Field label={isReturn ? "Items returned" : "Items sold"} hint={`Maximum available: ${quantity(maximum)}`} required>
             <Input type="number" inputMode="numeric" min="1" max={Math.max(1, maximum)} step="1" value={amount} onChange={(_, data) => { setAmount(data.value.replace(/[^0-9]/g, "")); setMessage(""); }} />
-          </Field>}
+          </Field> : null}
           {message ? <p className="inventory-dialog-error" role="alert">{message}</p> : null}
         </DialogContent>
         <DialogActions>
@@ -290,6 +293,7 @@ export default function InventoryWorkspace({
   const [page, setPage] = useState("inventory");
   const [expanded, setExpanded] = useState(() => new Set());
   const [scope, setScope] = useState({ supplier: "", productId: "" });
+  const [treeQuery, setTreeQuery] = useState("");
   const [action, setAction] = useState(null);
   const activity = useMemo(() => productActivity(products, sales, inventoryEvents), [inventoryEvents, products, sales]);
   const groups = useMemo(() => {
@@ -301,16 +305,31 @@ export default function InventoryWorkspace({
     });
     return [...grouped.entries()].map(([supplier, groupProducts]) => ({ supplier, products: groupProducts.sort((a, b) => a.name.localeCompare(b.name)) })).sort((a, b) => a.supplier.localeCompare(b.supplier));
   }, [products]);
+  const normalizedTreeQuery = treeQuery.trim().toLocaleLowerCase();
+  const filteredGroups = useMemo(() => groups.map((group) => {
+    if (!normalizedTreeQuery) return group;
+    const supplierMatches = group.supplier.toLocaleLowerCase().includes(normalizedTreeQuery);
+    const matchingProducts = supplierMatches ? group.products : group.products.filter((product) => [product.name, product.sku, product.supplier].some((value) => String(value || "").toLocaleLowerCase().includes(normalizedTreeQuery)));
+    return { ...group, products: matchingProducts };
+  }).filter((group) => group.products.length), [groups, normalizedTreeQuery]);
+  useEffect(() => {
+    if (!normalizedTreeQuery) return;
+    setExpanded((current) => new Set([...current, ...filteredGroups.map((group) => group.supplier)]));
+  }, [filteredGroups, normalizedTreeQuery]);
   const currentSupplier = scope.supplier ? groups.find((group) => group.supplier === scope.supplier) : null;
   const selectedProduct = scope.productId ? products.find((product) => product.id === scope.productId) : null;
   const scopedProducts = selectedProduct ? [selectedProduct] : currentSupplier ? currentSupplier.products : products;
-  const visibleGroups = selectedProduct
-    ? currentSupplier ? [{ supplier: currentSupplier.supplier, products: [selectedProduct] }] : []
-    : currentSupplier ? [currentSupplier] : groups;
+  // Selection changes the summary, not the tree. People can keep their place,
+  // compare suppliers, and use each branch's arrow as a true open/close control.
+  const visibleGroups = filteredGroups;
   const scopeTitle = selectedProduct ? selectedProduct.name : currentSupplier ? currentSupplier.supplier : "All suppliers";
   const hasBack = Boolean(scope.productId || scope.supplier);
 
   const selectSupplier = (supplier) => {
+    if (scope.supplier === supplier && !scope.productId) {
+      setScope({ supplier: "", productId: "" });
+      return;
+    }
     setScope({ supplier, productId: "" });
     setExpanded((current) => new Set([...current, supplier]));
   };
@@ -327,7 +346,7 @@ export default function InventoryWorkspace({
     if (next.has(supplier)) next.delete(supplier); else next.add(supplier);
     return next;
   });
-  const toggleAll = () => setExpanded((current) => current.size === groups.length ? new Set() : new Set(groups.map((group) => group.supplier)));
+  const toggleAll = () => setExpanded((current) => visibleGroups.every((group) => current.has(group.supplier)) ? new Set([...current].filter((supplier) => !visibleGroups.some((group) => group.supplier === supplier))) : new Set([...current, ...visibleGroups.map((group) => group.supplier)]));
   const scopeLabel = selectedProduct ? "Product focus" : currentSupplier ? "Supplier focus" : page === "analytics" ? "Supplier analytics" : "Supplier inventory";
 
   return <main className="inventory-workspace">
@@ -347,11 +366,11 @@ export default function InventoryWorkspace({
           <div className="inventory-heading-copy">
             <span>{scopeLabel}</span>
             <h1>{scopeTitle}</h1>
-            <p>{page === "inventory" ? "Stock is organized by supplier. Product rows only show stock, never pricing." : "Sales, products given, stock, and damaged returns follow the same supplier tree."}</p>
+            <p>{page === "inventory" ? "Search a supplier or product, then use the arrow to open or close its branch. Product rows show supplier and stock, never pricing." : "Sales, products given, stock, and damaged returns follow the same searchable supplier tree."}</p>
           </div>
           <div className="inventory-heading-actions">
             {hasBack ? <Button appearance="subtle" icon={<ArrowLeft24Regular />} onClick={goBack}>Back</Button> : canManage ? <Button appearance="subtle" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button> : null}
-            {!hasBack ? <Button appearance="subtle" onClick={toggleAll}>{expanded.size === groups.length ? "Collapse all" : "Expand all"}</Button> : null}
+            {visibleGroups.length ? <Button appearance="subtle" onClick={toggleAll}>{visibleGroups.every((group) => expanded.has(group.supplier)) ? "Collapse all" : "Expand all"}</Button> : null}
           </div>
         </section>
 
@@ -360,16 +379,17 @@ export default function InventoryWorkspace({
           <ScopeStats products={scopedProducts} activity={activity} />
           {selectedProduct ? <div className="inventory-product-actions">
             <Button appearance="primary" icon={<Receipt24Regular />} onClick={() => setAction({ type: "sale", product: selectedProduct })}>Sell product</Button>
+            {canManage ? <Button appearance="secondary" icon={<Cart24Regular />} onClick={() => onReceiveStock(selectedProduct)}>Restock</Button> : null}
             {canManage ? <Button appearance="secondary" onClick={() => setAction({ type: "refund", product: selectedProduct })}>Refund to stock</Button> : null}
             {canManage ? <Button appearance="secondary" icon={<Warning24Regular />} onClick={() => setAction({ type: "damage_return", product: selectedProduct })}>Damage return</Button> : null}
           </div> : null}
         </section>
 
         <section className={page === "inventory" ? "inventory-tree-panel" : "inventory-tree-panel analytics-tree-panel"}>
-          <div className="inventory-tree-head"><div><span>{page === "inventory" ? "Supplier tree" : "Analytics tree"}</span><strong>{visibleGroups.length ? `${visibleGroups.length} supplier${visibleGroups.length === 1 ? "" : "s"}` : "No suppliers"}</strong></div><Box24Regular /></div>
+          <div className="inventory-tree-head"><div><span>{page === "inventory" ? "Supplier tree" : "Analytics tree"}</span><strong>{visibleGroups.length ? `${visibleGroups.length} supplier${visibleGroups.length === 1 ? "" : "s"}` : "No suppliers"}</strong></div><div className="inventory-tree-tools"><div className="inventory-tree-search"><Search20Regular /><Input aria-label="Search suppliers or products" value={treeQuery} onChange={(_, data) => setTreeQuery(data.value)} placeholder="Search supplier or product" /></div>{treeQuery ? <Button appearance="subtle" size="small" onClick={() => setTreeQuery("")}>Clear</Button> : null}</div></div>
           {visibleGroups.length ? <div className="supplier-tree">
-            {visibleGroups.map((group) => <SupplierNode key={group.supplier} supplier={group.supplier} products={group.products} activity={activity} expanded={expanded.has(group.supplier) || Boolean(scope.supplier)} selectedSupplier={scope.supplier === group.supplier} selectedProductId={scope.productId} onToggle={toggleSupplier} onSelectSupplier={selectSupplier} onSelectProduct={selectProduct} onSell={(product) => setAction({ type: "sale", product })} />)}
-          </div> : <div className="inventory-empty"><Box24Regular /><strong>No products yet</strong><span>Add a product, assign a supplier, and this tree will be ready to use.</span>{canManage ? <Button appearance="primary" onClick={onAddProduct}>Add product</Button> : null}</div>}
+            {visibleGroups.map((group) => <SupplierNode key={group.supplier} supplier={group.supplier} products={group.products} activity={activity} expanded={expanded.has(group.supplier)} selectedSupplier={scope.supplier === group.supplier} selectedProductId={scope.productId} onToggle={toggleSupplier} onSelectSupplier={selectSupplier} onSelectProduct={selectProduct} onSell={(product) => setAction({ type: "sale", product })} onRestock={onReceiveStock} canManage={canManage} />)}
+          </div> : <div className="inventory-empty"><Search20Regular /><strong>{groups.length ? "No matching supplier or product" : "No products yet"}</strong><span>{groups.length ? "Try another search, or clear this search to see every supplier." : "Add a product, assign a supplier, and this tree will be ready to use."}</span>{groups.length ? <Button appearance="secondary" onClick={() => setTreeQuery("")}>Clear search</Button> : canManage ? <Button appearance="primary" onClick={onAddProduct}>Add product</Button> : null}</div>}
         </section>
 
         {!selectedProduct ? <section className="supplier-activity-panel">

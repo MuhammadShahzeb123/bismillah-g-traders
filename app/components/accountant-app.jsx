@@ -1608,6 +1608,7 @@ function AccountantApp() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [purchaseOpen, setPurchaseOpen] = useState(false);
+  const [stockReceiptProduct, setStockReceiptProduct] = useState(null);
   const [contactOpen, setContactOpen] = useState(false);
   const [contactType, setContactType] = useState("Customer");
   const [selectedContact, setSelectedContact] = useState(null);
@@ -1644,6 +1645,7 @@ function AccountantApp() {
     setDeleteTarget(null);
     setExpenseOpen(false);
     setPurchaseOpen(false);
+    setStockReceiptProduct(null);
     setContactOpen(false);
     setSelectedContact(null);
     setJournalOpen(false);
@@ -2080,12 +2082,14 @@ function AccountantApp() {
     setExpenseOpen(isOpen);
     if (!isOpen && readAppRoute().dialog === "expense") closeActiveDialog();
   };
-  const openStockDialog = () => {
+  const openStockDialog = (product = null) => {
+    setStockReceiptProduct(product);
     setPurchaseOpen(true);
     openDialogRoute("stock");
   };
   const changeStockDialog = (isOpen) => {
     setPurchaseOpen(isOpen);
+    if (!isOpen) setStockReceiptProduct(null);
     if (!isOpen && readAppRoute().dialog === "stock") closeActiveDialog();
   };
   const openJournalDialog = () => {
@@ -2487,7 +2491,7 @@ function AccountantApp() {
     />
     {workspaceCanManage ? <>
       <ProductDialog open={productOpen} product={selectedProduct} defaultSupplier={suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || "Not assigned"} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
-      <AddStockDialog open={purchaseOpen} defaultSupplier="" onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
+      <AddStockDialog open={purchaseOpen} defaultSupplier={stockReceiptProduct?.supplier || ""} defaultProduct={stockReceiptProduct} onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
     </> : null}
     {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
   </>;
@@ -2545,7 +2549,7 @@ function AccountantApp() {
     <ExpenseDialog page={route.page && route.dialog === "expense"} open={expenseOpen} onOpenChange={changeExpenseDialog} onAdd={postExpense} />
     <ContactDialog open={contactOpen} page={route.page && route.dialog === "contact"} defaultType={contactType} contact={selectedContact} onOpenChange={changeContactDialog} onSave={saveContact} />
     <JournalDialog page={route.page && route.dialog === "journal"} open={journalOpen} onOpenChange={changeJournalDialog} onAdd={postJournal} />
-    <AddStockDialog open={purchaseOpen} page={route.page && route.dialog === "stock"} preserveDraft={productReturnTo === "purchase"} defaultSupplier={suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || ""} onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} /></> : null}
+    <AddStockDialog open={purchaseOpen} page={route.page && route.dialog === "stock"} preserveDraft={productReturnTo === "purchase"} defaultSupplier={stockReceiptProduct?.supplier || suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || ""} defaultProduct={stockReceiptProduct} onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} /></> : null}
   </main>;
 }
 

@@ -85,20 +85,20 @@ function StockLine({ line, onChange, onRemove }) {
   return <div className="stock-receipt-line"><div className="cart-line-identity"><strong>{line.name}</strong><Text>{receipt.quantityInItems > 0 ? receipt.unit : "No cartons or pieces entered"} received</Text></div><Button className="cart-line-remove" appearance="subtle" icon={<Dismiss24Regular />} aria-label={`Remove ${line.name} from stock receipt`} onClick={onRemove} /><div className="sale-qty-row"><ReceiptQuantityField label="Cartons received" productName={line.name} value={receipt.cartons} onChange={(value) => onChange("cartonQuantity", whole(value))} /><ReceiptQuantityField label="Pieces received" productName={line.name} value={receipt.pieces} onChange={(value) => onChange("pieceQuantity", whole(value))} /></div><div className="sale-qty-row"><ReceiptRateField label="Carton cost (PKR)" value={receipt.cartonRate} requiredForQuantity={receipt.cartons > 0} onChange={(value) => onChange("cartonRate", value)} /><ReceiptRateField label="Piece cost (PKR)" value={receipt.pieceRate} requiredForQuantity={receipt.pieces > 0} onChange={(value) => onChange("pieceRate", value)} /></div><div className="sale-line-total"><Text>Received total</Text><strong>{money(receipt.total)}</strong></div></div>;
 }
 
-export default function AddStockDialog({ open, onOpenChange, products, suppliers, onCreateSupplier, onAddProduct, onComplete, defaultSupplier = "", page = false, preserveDraft = false }) {
+export default function AddStockDialog({ open, onOpenChange, products, suppliers, onCreateSupplier, onAddProduct, onComplete, defaultSupplier = "", defaultProduct = null, page = false, preserveDraft = false }) {
   const [supplier, setSupplier] = useState(defaultSupplier);
   const [lines, setLines] = useState([]);
   const [status, setStatus] = useState("Due");
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open && !wasOpen.current && !preserveDraft) {
-      setSupplier(defaultSupplier);
-      setLines([]);
+      setSupplier(defaultSupplier || (defaultProduct ? cleanSupplier(defaultProduct.supplier) : ""));
+      setLines(defaultProduct ? [createStockReceiptLine(defaultProduct, { cartonQuantity: 0, pieceQuantity: 1, itemQuantity: 0 })] : []);
       setStatus("Due");
     }
     if (open) wasOpen.current = true;
     else if (!preserveDraft) wasOpen.current = false;
-  }, [defaultSupplier, open, preserveDraft]);
+  }, [defaultProduct, defaultSupplier, open, preserveDraft]);
   const total = lines.reduce((sum, line) => sum + calculateStockReceiptLine(line, line).total, 0);
   const validLine = (line) => {
     const receipt = calculateStockReceiptLine(line, line);

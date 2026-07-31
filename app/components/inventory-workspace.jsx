@@ -383,7 +383,7 @@ function SalespeopleDialog({ open, members, cloudReady, loading, onClose, onInvi
       <DialogBody>
         <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close" onClick={onClose} />}>Salespeople</DialogTitle>
         <DialogContent>
-          <p className="inventory-dialog-copy">Invite a salesperson to give them a restricted sales workspace. They can create invoices but cannot see costs, inventory, or accounting.</p>
+          <p className="inventory-dialog-copy">Add a salesperson by email. Their restricted sales role activates automatically when that email signs in, even if they do not use the invitation link.</p>
           {!cloudReady ? <p className="inventory-dialog-error">Connect Supabase before inviting a salesperson.</p> : <><Field label="Salesperson email" validationMessage={message || undefined} validationState={message ? "error" : "none"}><Input type="email" value={email} onChange={(_, data) => setEmail(data.value)} placeholder="name@example.com" onKeyDown={(event) => { if (event.key === "Enter") invite(); }} /></Field><Button appearance="primary" icon={<PersonAdd24Regular />} disabled={!email.trim() || busy} onClick={invite}>{busy ? "Sending invitation" : "Invite salesperson"}</Button></>}
           <div className="inventory-salespeople-list"><div><strong>Current team</strong>{cloudReady ? <Button appearance="subtle" size="small" disabled={loading} onClick={onRefresh}>Refresh</Button> : null}</div>{members.length ? members.map((member) => <article key={member.invitation_id || member.user_id || member.email}><span>{(member.full_name || member.email || "S").slice(0, 1).toUpperCase()}</span><div><strong>{member.full_name || member.email}</strong><small>{member.email || "Email unavailable"}</small></div><small>{member.status === "invited" ? "Invited" : "Active"}</small></article>) : <p>{loading ? "Loading salespeople…" : "No salespeople have been added yet."}</p>}</div>
         </DialogContent>
@@ -411,13 +411,20 @@ export default function InventoryWorkspace({
   settingsPage,
   canManage = true,
 }) {
-  const [page, setPage] = useState("inventory");
+  const [page, setPage] = useState(canManage ? "inventory" : "invoices");
   const [expanded, setExpanded] = useState(() => new Set());
   const [scope, setScope] = useState({ supplier: "", productId: "" });
   const [treeQuery, setTreeQuery] = useState("");
   const [action, setAction] = useState(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [salespeopleOpen, setSalespeopleOpen] = useState(false);
+  useEffect(() => {
+    if (canManage) return;
+    setPage("invoices");
+    setEntryOpen(false);
+    setAction(null);
+    setSalespeopleOpen(false);
+  }, [canManage]);
   const activity = useMemo(() => productActivity(products, sales, inventoryEvents), [inventoryEvents, products, sales]);
   const groups = useMemo(() => {
     const grouped = new Map();
@@ -476,20 +483,25 @@ export default function InventoryWorkspace({
 
   return <main className="inventory-workspace">
     <aside className="inventory-rail">
-      <div className="inventory-brand"><span><Building24Regular /></span><div><strong>Bismillah G.</strong><small>Stock control</small></div></div>
+      <div className="inventory-brand"><span><Building24Regular /></span><div><strong>Bismillah G.</strong><small>{canManage ? "Stock control" : "Sales workspace"}</small></div></div>
       <nav className="inventory-rail-nav" aria-label="Workspace navigation">
-        <button type="button" className={page === "inventory" ? "active" : ""} onClick={() => setPage("inventory")}><Home24Regular /><span>Inventory</span></button>
-        <button type="button" className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}><ChartMultiple24Regular /><span>Analytics</span></button>
-        <button type="button" className={page === "invoices" ? "active" : ""} onClick={() => setPage("invoices")}><DocumentText24Regular /><span>Invoices</span></button>
-        <button type="button" className={page === "settings" ? "active" : ""} onClick={() => setPage("settings")}><Settings24Regular /><span>Settings</span></button>
-        {canManage ? <button type="button" onClick={() => setSalespeopleOpen(true)}><PersonAdd24Regular /><span>Salespeople</span></button> : null}
+        {canManage ? <>
+          <button type="button" className={page === "inventory" ? "active" : ""} onClick={() => setPage("inventory")}><Home24Regular /><span>Inventory</span></button>
+          <button type="button" className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}><ChartMultiple24Regular /><span>Analytics</span></button>
+          <button type="button" className={page === "invoices" ? "active" : ""} onClick={() => setPage("invoices")}><DocumentText24Regular /><span>Invoices</span></button>
+          <button type="button" className={page === "settings" ? "active" : ""} onClick={() => setPage("settings")}><Settings24Regular /><span>Settings</span></button>
+          <button type="button" onClick={() => setSalespeopleOpen(true)}><PersonAdd24Regular /><span>Salespeople</span></button>
+        </> : <>
+          <button type="button" className="active" onClick={() => setPage("invoices")}><DocumentText24Regular /><span>My invoices</span></button>
+          <button type="button" onClick={() => onOpenSale()}><Add24Regular /><span>Create sale</span></button>
+        </>}
       </nav>
-      <div className="inventory-rail-help"><Warning24Regular /><span>Tap a supplier, then a product, to drill into stock and activity.</span></div>
+      <div className="inventory-rail-help"><Warning24Regular /><span>{canManage ? "Tap a supplier, then a product, to drill into stock and activity." : "Your invoice list contains only sales created with your account."}</span></div>
     </aside>
 
     <section className="inventory-main">
-      <header className="inventory-topbar"><div><small>{business}</small><strong>{pageTitle}</strong></div>{treePage ? <div className="inventory-top-actions"><Button appearance="primary" icon={<Add24Regular />} onClick={() => setEntryOpen(true)}>New entry</Button></div> : null}</header>
-      {treePage ? <div className="inventory-page">
+      <header className="inventory-topbar"><div><small>{business}</small><strong>{canManage ? pageTitle : "My sales workspace"}</strong></div>{canManage && treePage ? <div className="inventory-top-actions"><Button appearance="primary" icon={<Add24Regular />} onClick={() => setEntryOpen(true)}>New entry</Button></div> : !canManage ? <div className="inventory-top-actions"><Button appearance="primary" icon={<Add24Regular />} onClick={() => onOpenSale()}>Create sale</Button></div> : null}</header>
+      {canManage && treePage ? <div className="inventory-page">
         <section className="inventory-heading">
           <div className="inventory-heading-copy">
             <span>{scopeLabel}</span>
@@ -506,7 +518,7 @@ export default function InventoryWorkspace({
           <div className="inventory-overview-head"><div><span>{page === "inventory" ? "Selected stock" : "Selected analytics"}</span><strong>{scopeTitle}</strong></div>{selectedProduct && canManage ? <Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditProduct(selectedProduct)}>Edit product</Button> : null}</div>
           <ScopeStats products={scopedProducts} activity={activity} mode={page} />
           {selectedProduct ? <div className="inventory-product-actions">
-            <Button appearance="primary" icon={<Receipt24Regular />} onClick={onOpenSale}>Sell product</Button>
+            <Button appearance="primary" icon={<Receipt24Regular />} onClick={() => onOpenSale(selectedProduct)}>Sell product</Button>
             {canManage ? <Button appearance="secondary" icon={<Cart24Regular />} onClick={() => onReceiveStock(selectedProduct)}>Restock</Button> : null}
             {canManage ? <Button appearance="secondary" onClick={() => setAction({ type: "refund", product: selectedProduct })}>Refund to stock</Button> : null}
             {canManage ? <Button appearance="secondary" icon={<Warning24Regular />} onClick={() => setAction({ type: "damage_return", product: selectedProduct })}>Damage return</Button> : null}
@@ -529,19 +541,26 @@ export default function InventoryWorkspace({
           <div className="supplier-activity-heading"><div><span>Supplier activity</span><h2>Every supplier at a glance</h2></div><ChartMultiple24Regular /></div>
           {groups.length ? <SupplierActivityList groups={groups} activity={activity} onSelectSupplier={selectSupplier} /> : null}
         </section> : null}
-      </div> : <div className="inventory-page inventory-secondary-page">{page === "invoices" ? invoicePage : settingsPage}</div>}
+      </div> : <div className="inventory-page inventory-secondary-page">{!canManage || page === "invoices" ? invoicePage : settingsPage}</div>}
     </section>
 
-    <nav className="inventory-mobile-nav" aria-label="Mobile workspace navigation">
-      <button type="button" className={page === "inventory" ? "active" : ""} onClick={() => setPage("inventory")}><Home24Regular /><span>Inventory</span></button>
-      <button type="button" className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}><ChartMultiple24Regular /><span>Analytics</span></button>
-      <button type="button" className={page === "invoices" ? "active" : ""} onClick={() => setPage("invoices")}><DocumentText24Regular /><span>Invoices</span></button>
-      <button type="button" className={page === "settings" ? "active" : ""} onClick={() => setPage("settings")}><Settings24Regular /><span>Settings</span></button>
-      <button type="button" className="inventory-mobile-sell" onClick={() => setEntryOpen(true)}><Add24Regular /><span>New entry</span></button>
+    <nav className={canManage ? "inventory-mobile-nav" : "inventory-mobile-nav salesperson-inventory-mobile-nav"} aria-label="Mobile workspace navigation">
+      {canManage ? <>
+        <button type="button" className={page === "inventory" ? "active" : ""} onClick={() => setPage("inventory")}><Home24Regular /><span>Inventory</span></button>
+        <button type="button" className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}><ChartMultiple24Regular /><span>Analytics</span></button>
+        <button type="button" className={page === "invoices" ? "active" : ""} onClick={() => setPage("invoices")}><DocumentText24Regular /><span>Invoices</span></button>
+        <button type="button" className={page === "settings" ? "active" : ""} onClick={() => setPage("settings")}><Settings24Regular /><span>Settings</span></button>
+        <button type="button" className="inventory-mobile-sell" onClick={() => setEntryOpen(true)}><Add24Regular /><span>New entry</span></button>
+      </> : <>
+        <button type="button" className="active" onClick={() => setPage("invoices")}><DocumentText24Regular /><span>My invoices</span></button>
+        <button type="button" className="inventory-mobile-sell" onClick={() => onOpenSale()}><Add24Regular /><span>Create sale</span></button>
+      </>}
     </nav>
 
-    <EntryActionDialog open={entryOpen} canManage={canManage} onClose={() => setEntryOpen(false)} onSale={onOpenSale} onRestock={() => onReceiveStock()} onRefund={() => setAction({ type: "refund", product: selectedProduct || null })} onDamageReturn={() => setAction({ type: "damage_return", product: selectedProduct || null })} />
-    <ActionDialog state={action} products={products} sales={sales} events={inventoryEvents} onClose={() => setAction(null)} onCommit={onRecordTransaction} />
-    <SalespeopleDialog open={salespeopleOpen} members={teamMembers} cloudReady={cloudReady} loading={teamLoading} onClose={() => setSalespeopleOpen(false)} onInvite={onInviteSalesperson} onRefresh={onRefreshSalespeople} />
+    {canManage ? <>
+      <EntryActionDialog open={entryOpen} canManage={canManage} onClose={() => setEntryOpen(false)} onSale={onOpenSale} onRestock={() => onReceiveStock()} onRefund={() => setAction({ type: "refund", product: selectedProduct || null })} onDamageReturn={() => setAction({ type: "damage_return", product: selectedProduct || null })} />
+      <ActionDialog state={action} products={products} sales={sales} events={inventoryEvents} onClose={() => setAction(null)} onCommit={onRecordTransaction} />
+      <SalespeopleDialog open={salespeopleOpen} members={teamMembers} cloudReady={cloudReady} loading={teamLoading} onClose={() => setSalespeopleOpen(false)} onInvite={onInviteSalesperson} onRefresh={onRefreshSalespeople} />
+    </> : null}
   </main>;
 }

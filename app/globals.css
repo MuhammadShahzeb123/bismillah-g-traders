@@ -482,10 +482,21 @@ button { cursor: pointer; }
 .sale-line-remove svg { width: 16px; height: 16px; }
 .sale-line-pack { display: block; color: var(--muted); font-size: 11px; margin-top: -4px; }
 .sale-qty-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.sale-wholesale-toggle { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--teal-soft); font-size: 12px; cursor: pointer; }
-.sale-wholesale-toggle input { width: 16px; height: 16px; accent-color: var(--teal); flex: none; }
-.sale-wholesale-toggle span { font-weight: 600; color: var(--teal-deep); }
-.sale-wholesale-toggle .fui-Text { margin-left: auto; color: var(--muted); font-size: 11px; }
+.sale-price-choice { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--surface); }
+.sale-price-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 2px 2px; }
+.sale-price-choice-head > span { color: var(--ink); font-size: 12px; font-weight: 700; }
+.sale-price-choice-head .fui-Text { color: var(--muted); font-size: 11px; }
+.sale-rate-option { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 44px; padding: 7px 9px; border: 1px solid transparent; border-radius: 8px; background: var(--raised); cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .18s ease; }
+.sale-rate-option:hover { border-color: var(--line); }
+.sale-rate-option:active { transform: translateY(1px); }
+.sale-rate-option.active { border-color: var(--teal); background: var(--teal-soft); }
+.sale-rate-option:has(input:disabled) { cursor: not-allowed; opacity: .56; }
+.sale-rate-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--teal); }
+.sale-rate-option > span { display: grid; gap: 1px; min-width: 0; }
+.sale-rate-option strong { color: var(--ink); font-size: 12px; }
+.sale-rate-option small { color: var(--muted); font-size: 10px; }
+.sale-rate-option .fui-Text { color: var(--teal-deep); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.sale-price-help { color: var(--muted); font-size: 10px; line-height: 1.45; }
 
 /* Stock entry intentionally keeps supplier, product, and quantity decisions in
    one touch-friendly sheet instead of making staff hop between separate forms. */
@@ -1118,6 +1129,7 @@ button { cursor: pointer; }
   .supplier-activity-row strong { overflow-wrap: anywhere; }
   .supplier-node-foot { align-items: flex-start; flex-direction: column; gap: 3px; }
   .inventory-mobile-nav { position: fixed; z-index: 9; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); min-height: 66px; padding: 6px 4px max(6px, env(safe-area-inset-bottom)); border-top: 1px solid var(--inventory-line); background: rgba(255, 255, 255, .96); box-shadow: 0 -6px 20px rgba(26, 47, 40, .06); }
+  .inventory-mobile-nav.salesperson-inventory-mobile-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .inventory-mobile-nav button { min-height: 50px; display: grid; justify-items: center; align-content: center; gap: 2px; padding: 4px; color: var(--inventory-muted); text-align: center; font-size: 10px; }
   .inventory-mobile-nav button svg { width: 20px; }
   .inventory-mobile-nav button.active { color: var(--inventory-accent-deep); font-weight: 700; }

@@ -50,6 +50,18 @@ export function priceForSaleUnit(product, saleUnit) {
   return itemPrice;
 }
 
+/**
+ * Half-retail is the midpoint between the wholesale and retail piece rates.
+ * Store prices are expressed in PKR, so a fractional midpoint is rounded down
+ * to the previous whole rupee (125 wholesale + 130 retail => 127 half-retail).
+ */
+export function halfRetailPiecePrice(product) {
+  const { piecesPerCarton } = productPackaging(product);
+  const wholesalePiecePrice = priceForSaleUnit(product, "carton") / piecesPerCarton;
+  const retailPiecePrice = priceForSaleUnit(product, "piece");
+  return Math.floor((wholesalePiecePrice + retailPiecePrice) / 2);
+}
+
 export function lineQuantities(line) {
   if (hasStructuredQuantities(line)) {
     return {
@@ -103,9 +115,9 @@ export function primarySaleUnit(line) {
 
 /**
  * Calculates the price for one product line from the smallest stock unit up.
- * A carton makes every piece in that line use cartonPrice / piecesPerCarton;
- * the same rate can be explicitly forced for a loose-piece sale. This keeps a
- * carton plus extra pieces mathematically identical to the requested rule.
+ * Cartons always use the saved carton price. Loose pieces are priced
+ * independently at retail, half-retail, or wholesale, even when the same line
+ * also contains cartons.
  */
 export function calculateSaleLine(product, line) {
   const quantities = lineQuantities(line);
@@ -114,12 +126,19 @@ export function calculateSaleLine(product, line) {
   const retailPiecePrice = priceForSaleUnit(product, "piece");
   const retailItemPrice = priceForSaleUnit(product, "item");
   const wholesalePiecePrice = cartonPrice / piecesPerCarton;
-  const usesWholesaleRate = quantities.cartons > 0 || Boolean(line?.applyWholesaleRate);
-  const pieceEquivalent = (quantities.cartons * piecesPerCarton) + quantities.pieces;
-  const pieceSubtotal = usesWholesaleRate
-    ? pieceEquivalent * wholesalePiecePrice
-    : quantities.pieces * retailPiecePrice;
-  const itemRate = usesWholesaleRate ? wholesalePiecePrice / itemsPerPiece : retailItemPrice;
+  const halfRetailPrice = halfRetailPiecePrice(product);
+  const applyWholesaleRate = Boolean(line?.applyWholesaleRate);
+  const applyHalfRetailRate = !applyWholesaleRate && Boolean(line?.applyHalfRetailRate);
+  const loosePieceRate = applyWholesaleRate
+    ? wholesalePiecePrice
+    : applyHalfRetailRate
+      ? halfRetailPrice
+      : retailPiecePrice;
+  const cartonSubtotal = quantities.cartons * cartonPrice;
+  const pieceSubtotal = quantities.pieces * loosePieceRate;
+  const itemRate = applyWholesaleRate || applyHalfRetailRate
+    ? loosePieceRate / itemsPerPiece
+    : retailItemPrice;
   const itemSubtotal = quantities.items * itemRate;
   const [saleUnit, quantity] = primarySaleUnit({
     cartonQuantity: quantities.cartons,
@@ -139,13 +158,17 @@ export function calculateSaleLine(product, line) {
       pieceQuantity: quantities.pieces,
       itemQuantity: quantities.items,
     }),
-    usesWholesaleRate,
-    pricingMode: usesWholesaleRate ? "wholesale" : "retail",
+    usesWholesaleRate: quantities.cartons > 0 || applyWholesaleRate,
+    applyWholesaleRate,
+    applyHalfRetailRate,
+    pricingMode: applyWholesaleRate ? "wholesale" : applyHalfRetailRate ? "half-retail" : quantities.cartons > 0 ? "carton-and-retail" : "retail",
     wholesalePiecePrice: currencyAmount(wholesalePiecePrice),
+    halfRetailPiecePrice: currencyAmount(halfRetailPrice),
     retailPiecePrice: currencyAmount(retailPiecePrice),
+    loosePieceRate: currencyAmount(loosePieceRate),
     itemRate: currencyAmount(itemRate),
-    unitPrice: currencyAmount(usesWholesaleRate ? wholesalePiecePrice : (quantities.pieces ? retailPiecePrice : retailItemPrice)),
-    lineTotal: currencyAmount(pieceSubtotal + itemSubtotal),
+    unitPrice: currencyAmount(quantities.cartons ? cartonPrice : quantities.pieces ? loosePieceRate : itemRate),
+    lineTotal: currencyAmount(cartonSubtotal + pieceSubtotal + itemSubtotal),
   };
 }
 
@@ -166,9 +189,13 @@ export function createSaleLine(product, input = {}) {
     quantity: calculated.quantity,
     quantityInItems: calculated.quantityInItems,
     unit: calculated.unit,
-    applyWholesaleRate: Boolean(input.applyWholesaleRate),
+    applyWholesaleRate: calculated.applyWholesaleRate,
+    applyHalfRetailRate: calculated.applyHalfRetailRate,
     pricingMode: calculated.pricingMode,
     wholesalePiecePrice: calculated.wholesalePiecePrice,
+    halfRetailPiecePrice: calculated.halfRetailPiecePrice,
+    retailPiecePrice: calculated.retailPiecePrice,
+    loosePieceRate: calculated.loosePieceRate,
     unitPrice: calculated.unitPrice,
     lineTotal: calculated.lineTotal,
   };

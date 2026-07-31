@@ -9,6 +9,12 @@ function amount(value) {
   return `PKR ${pdfMoney.format(Number(value) || 0)}`;
 }
 
+function pricingNote(line) {
+  if (line?.applyHalfRetailRate) return `Loose pieces at half-retail (${amount(line.loosePieceRate ?? line.halfRetailPiecePrice)} each)`;
+  if (line?.applyWholesaleRate) return `Loose pieces at wholesale (${amount(line.loosePieceRate ?? line.wholesalePiecePrice)} each)`;
+  return "";
+}
+
 function safe(value) {
   return String(value ?? "").replace(/[&<>'"]/g, (character) => ({
     "&": "&amp;",
@@ -84,18 +90,21 @@ export async function downloadInvoicePdf(invoice, businessName) {
   document.setFont("helvetica", "normal");
   document.setTextColor(21, 32, 30);
   lines.forEach((line, index) => {
-    addPageIfNeeded(16);
+    const details = [productPackFormula(line), pricingNote(line)].filter(Boolean).join(" / ");
     const productName = document.splitTextToSize(line.name || "Product", 90);
+    const productDetails = document.splitTextToSize(details, 90);
+    const rowHeight = Math.max(12, (productName.length * 4.5) + (productDetails.length * 3.6) + 2);
+    addPageIfNeeded(rowHeight + 4);
     document.text(String(index + 1), margin + 2, y);
     document.text(productName, margin + 12, y);
     document.setFontSize(8);
     document.setTextColor(95, 110, 106);
-    document.text(productPackFormula(line), margin + 12, y + Math.max(4, productName.length * 4.5));
+    document.text(productDetails, margin + 12, y + Math.max(4, productName.length * 4.5));
     document.setFontSize(9);
     document.setTextColor(21, 32, 30);
     document.text(lineQuantityLabel(line), 154, y, { align: "right" });
     document.text(amount(line.lineTotal), pageWidth - margin - 2, y, { align: "right" });
-    y += Math.max(12, productName.length * 4.5 + 5);
+    y += rowHeight;
     document.setDrawColor(231, 238, 235);
     document.line(margin, y - 3, pageWidth - margin, y - 3);
   });
@@ -124,7 +133,7 @@ export function printInvoice(invoice, businessName) {
   const rows = invoiceLines(invoice).map((line, index) => `
     <tr>
       <td>${safe(index + 1)}</td>
-      <td><strong>${safe(line.name || "Product")}</strong><small>${safe(productPackFormula(line))}</small></td>
+      <td><strong>${safe(line.name || "Product")}</strong><small>${safe([productPackFormula(line), pricingNote(line)].filter(Boolean).join(" / "))}</small></td>
       <td>${safe(lineQuantityLabel(line))}</td>
       <td>${safe(amount(line.lineTotal))}</td>
     </tr>`).join("");

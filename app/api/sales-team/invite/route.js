@@ -88,16 +88,12 @@ export async function POST(request) {
   });
 
   if (deliveryError) {
-    if (existingInvite) {
-      await admin.from("sales_team_invitations").update({
-        invite_token: existingInvite.invite_token,
-        status: existingInvite.status,
-      }).eq("id", existingInvite.id);
-    } else {
-      await admin.from("sales_team_invitations").delete().eq("business_id", businessId).eq("email", email);
-    }
-    return response(deliveryError.message || "The email invitation could not be sent.", 400);
+    return NextResponse.json({
+      ok: true,
+      delivered: false,
+      message: `Salesperson access is saved for ${email}. The email could not be delivered, but the role will activate automatically when that address signs in.`,
+    });
   }
 
-  return NextResponse.json({ ok: true, message: `Invitation sent to ${email}.` });
+  return NextResponse.json({ ok: true, delivered: true, message: `Invitation sent to ${email}. Salesperson access will activate automatically when that address signs in.` });
 }

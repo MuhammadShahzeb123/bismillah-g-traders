@@ -55,7 +55,7 @@ function productStockLabels(product) {
   const looseItems = afterCartons % pieceSize;
   return {
     primary: `${cartons.toLocaleString("en-PK")} carton${cartons === 1 ? "" : "s"}`,
-    secondary: `${pieces.toLocaleString("en-PK")} piece${pieces === 1 ? "" : "s"}${looseItems ? ` · ${looseItems.toLocaleString("en-PK")} loose item${looseItems === 1 ? "" : "s"}` : ""}`,
+    secondary: `${pieces.toLocaleString("en-PK")} piece${pieces === 1 ? "" : "s"}${looseItems ? ` · ${looseItems.toLocaleString("en-PK")} item${looseItems === 1 ? "" : "s"}` : ""}`,
   };
 }
 
@@ -136,6 +136,7 @@ function SaleLine({ line, product, stockLimit, onQuantityChange, onHalfRetailCha
   const quantities = lineQuantities(line);
   const cartonMax = maxQuantityForField(product, quantities, "cartonQuantity", stockLimit);
   const pieceMax = maxQuantityForField(product, quantities, "pieceQuantity", stockLimit);
+  const itemMax = maxQuantityForField(product, quantities, "itemQuantity", stockLimit);
   const hasLooseQuantity = quantities.pieces > 0 || quantities.items > 0;
   return <div className="sale-line">
     <div className="sale-line-head">
@@ -152,23 +153,24 @@ function SaleLine({ line, product, stockLimit, onQuantityChange, onHalfRetailCha
     <div className="sale-qty-row">
       <QuantityInput label="Cartons" value={pricing.cartons} max={cartonMax} productName={product.name} onChange={(value) => onQuantityChange("cartonQuantity", value)} />
       <QuantityInput label="Pieces" value={pricing.pieces} max={pieceMax} productName={product.name} onChange={(value) => onQuantityChange("pieceQuantity", value)} />
+      <QuantityInput label="Items" value={pricing.items} max={itemMax} productName={product.name} onChange={(value) => onQuantityChange("itemQuantity", value)} />
     </div>
-    <div className="sale-price-choice" role="group" aria-label={`Loose piece price for ${product.name}`}>
+    <div className="sale-price-choice" role="group" aria-label={`Piece and item price for ${product.name}`}>
       <div className="sale-price-choice-head">
-        <span>Loose piece price</span>
-        <Text>Retail: {money(pricing.retailPiecePrice)}/piece</Text>
+        <span>Piece and item price</span>
+        <Text>Retail: {money(pricing.retailPiecePrice)}/piece · {money(pricing.retailItemPrice)}/item</Text>
       </div>
       <label className={line.applyHalfRetailRate && hasLooseQuantity ? "sale-rate-option active" : "sale-rate-option"}>
         <input type="checkbox" checked={Boolean(line.applyHalfRetailRate) && hasLooseQuantity} disabled={!hasLooseQuantity} onChange={(event) => onHalfRetailChange(event.target.checked)} />
         <span><strong>Half-retail</strong><small>Midpoint, rounded down</small></span>
-        <Text>{money(pricing.halfRetailPiecePrice)}/piece</Text>
+        <Text>{money(pricing.halfRetailPiecePrice)}/piece · {money(pricing.halfRetailItemPrice)}/item</Text>
       </label>
       <label className={line.applyWholesaleRate && hasLooseQuantity ? "sale-rate-option active" : "sale-rate-option"}>
         <input type="checkbox" checked={Boolean(line.applyWholesaleRate) && hasLooseQuantity} disabled={!hasLooseQuantity} onChange={(event) => onWholesaleChange(event.target.checked)} />
         <span><strong>Wholesale</strong><small>Same rate as a full carton</small></span>
-        <Text>{money(pricing.wholesalePiecePrice)}/piece</Text>
+        <Text>{money(pricing.wholesalePiecePrice)}/piece · {money(pricing.wholesaleItemPrice)}/item</Text>
       </label>
-      <Text className="sale-price-help">These choices apply only to loose pieces. Cartons always keep the saved carton price.</Text>
+      <Text className="sale-price-help">These choices apply to pieces and items. Cartons always use the wholesale carton price.</Text>
     </div>
   </div>;
 }

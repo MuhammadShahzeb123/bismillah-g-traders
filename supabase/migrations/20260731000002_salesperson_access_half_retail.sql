@@ -242,17 +242,21 @@ declare
   pieces_per_carton integer;
   items_per_piece integer;
   carton_price_text text;
+  retail_carton_price_text text;
   piece_price_text text;
   item_price_text text;
   carton_price numeric;
+  retail_carton_price numeric;
   retail_piece_price numeric;
   retail_item_price numeric;
   wholesale_piece_price numeric;
+  wholesale_item_price numeric;
   half_retail_piece_price numeric;
+  half_retail_item_price numeric;
   loose_piece_rate numeric;
   item_rate numeric;
   quantity_in_items numeric;
-  line_total numeric(14, 2);
+  line_total numeric(14, 0);
   primary_quantity numeric;
   primary_unit text;
   primary_unit_price numeric;
@@ -310,33 +314,38 @@ begin
   end if;
 
   carton_price_text := coalesce(nullif(catalog_product ->> 'cartonPrice', ''), nullif(catalog_product ->> 'price', ''), '0');
+  retail_carton_price_text := nullif(catalog_product ->> 'retailCartonPrice', '');
   piece_price_text := coalesce(nullif(catalog_product ->> 'piecePrice', ''), nullif(catalog_product ->> 'price', ''), '0');
   item_price_text := coalesce(nullif(catalog_product ->> 'itemPrice', ''), nullif(catalog_product ->> 'price', ''), '0');
   if carton_price_text !~ '^[0-9]+(\.[0-9]+)?$'
+    or (retail_carton_price_text is not null and retail_carton_price_text !~ '^[0-9]+(\.[0-9]+)?$')
     or piece_price_text !~ '^[0-9]+(\.[0-9]+)?$'
     or item_price_text !~ '^[0-9]+(\.[0-9]+)?$' then
     raise exception 'The selected product does not have valid selling prices.';
   end if;
 
-  carton_price := carton_price_text::numeric;
-  retail_piece_price := piece_price_text::numeric;
-  retail_item_price := item_price_text::numeric;
-  wholesale_piece_price := carton_price / pieces_per_carton;
+  carton_price := ceil(carton_price_text::numeric);
+  retail_carton_price := ceil(coalesce(retail_carton_price_text::numeric, piece_price_text::numeric * pieces_per_carton));
+  wholesale_piece_price := ceil(carton_price / pieces_per_carton);
+  wholesale_item_price := ceil(wholesale_piece_price / items_per_piece);
+  retail_piece_price := ceil(retail_carton_price / pieces_per_carton);
+  retail_item_price := ceil(retail_piece_price / items_per_piece);
   half_retail_piece_price := floor((wholesale_piece_price + retail_piece_price) / 2);
+  half_retail_item_price := ceil(half_retail_piece_price / items_per_piece);
   loose_piece_rate := case
     when force_wholesale then wholesale_piece_price
     when force_half_retail then half_retail_piece_price
     else retail_piece_price
   end;
   item_rate := case
-    when force_wholesale or force_half_retail then loose_piece_rate / items_per_piece
+    when force_wholesale then wholesale_item_price
+    when force_half_retail then half_retail_item_price
     else retail_item_price
   end;
-  line_total := round(
+  line_total := ceil(
     (carton_quantity * carton_price)
     + (piece_quantity * loose_piece_rate)
-    + (item_quantity * item_rate),
-    2
+    + (item_quantity * item_rate)
   );
 
   if carton_quantity > 0 then
@@ -381,9 +390,14 @@ begin
       when carton_quantity > 0 then 'carton-and-retail'
       else 'retail'
     end,
+    'wholesaleCartonPrice', carton_price,
+    'retailCartonPrice', retail_carton_price,
     'wholesalePiecePrice', wholesale_piece_price,
+    'wholesaleItemPrice', wholesale_item_price,
     'halfRetailPiecePrice', half_retail_piece_price,
+    'halfRetailItemPrice', half_retail_item_price,
     'retailPiecePrice', retail_piece_price,
+    'retailItemPrice', retail_item_price,
     'loosePieceRate', loose_piece_rate,
     'unitPrice', primary_unit_price,
     'lineTotal', line_total
@@ -392,4 +406,3 @@ end;
 $$;
 
 revoke all on function public.build_sales_invoice_line(jsonb, jsonb) from public;
-

@@ -65,6 +65,7 @@ import {
   itemQuantityForLine as pricingItemQuantityForLine,
   lineQuantityLabel,
   productPackFormula,
+  productSalePrices,
 } from "@/app/lib/sale-pricing";
 
 const currency = new Intl.NumberFormat("en-PK", {
@@ -86,8 +87,7 @@ const emptyProductForm = {
   piecesPerCarton: "1",
   itemsPerPiece: "1",
   cartonPrice: "",
-  piecePrice: "",
-  itemPrice: "",
+  retailCartonPrice: "",
   cost: "",
   stock: "",
   reorder: "",
@@ -97,6 +97,7 @@ const emptyProductForm = {
 const saleUnitOptions = [
   ["carton", "Carton"],
   ["piece", "Piece"],
+  ["item", "Item"],
 ];
 
 const paymentOptions = [
@@ -224,10 +225,10 @@ function saleUnitLabel(saleUnit, quantity = 1) {
 }
 
 function priceForSaleUnit(product, saleUnit) {
-  const itemPrice = Number(product?.itemPrice ?? product?.price) || 0;
-  if (saleUnit === "carton") return Number(product?.cartonPrice ?? itemPrice) || 0;
-  if (saleUnit === "piece") return Number(product?.piecePrice ?? itemPrice) || 0;
-  return itemPrice;
+  const prices = productSalePrices(product);
+  if (saleUnit === "carton") return prices.wholesaleCartonPrice;
+  if (saleUnit === "piece") return prices.retailPiecePrice;
+  return prices.retailItemPrice;
 }
 
 function itemQuantityForLine(line, product = line) {
@@ -235,18 +236,22 @@ function itemQuantityForLine(line, product = line) {
 }
 
 function normalizeProduct(product) {
-  const itemPrice = Number(product?.itemPrice ?? product?.price) || 0;
   const { piecesPerCarton, itemsPerPiece } = productPackaging(product);
+  const prices = productSalePrices({ ...product, piecesPerCarton, itemsPerPiece });
   return {
     ...product,
     unit: product?.unit || "items",
     stock: Math.max(0, Number(product?.stock) || 0),
     damagedStock: Math.max(0, Number(product?.damagedStock) || 0),
     reorder: Math.max(0, Number(product?.reorder) || 0),
-    price: itemPrice,
-    itemPrice,
-    piecePrice: Number(product?.piecePrice ?? itemPrice) || 0,
-    cartonPrice: Number(product?.cartonPrice ?? itemPrice) || 0,
+    price: prices.retailItemPrice,
+    itemPrice: prices.retailItemPrice,
+    piecePrice: prices.retailPiecePrice,
+    cartonPrice: prices.wholesaleCartonPrice,
+    wholesaleCartonPrice: prices.wholesaleCartonPrice,
+    retailCartonPrice: prices.retailCartonPrice,
+    wholesalePiecePrice: prices.wholesalePiecePrice,
+    wholesaleItemPrice: prices.wholesaleItemPrice,
     piecesPerCarton,
     itemsPerPiece,
   };
@@ -263,10 +268,7 @@ function stockBreakdown(product) {
   const parts = [];
   if (cartons) parts.push(`${cartons} ${saleUnitLabel("carton", cartons).toLowerCase()}`);
   if (pieces) parts.push(`${pieces} ${saleUnitLabel("piece", pieces).toLowerCase()}`);
-  // Item-level remnants can exist in older records, but new workflows never
-  // ask the user to enter them. Keep the remnant visible without making Item
-  // a selectable inventory unit again.
-  if (items) parts.push("partial piece");
+  if (items) parts.push(`${items} ${saleUnitLabel("item", items).toLowerCase()}`);
   if (!parts.length) parts.push("0 cartons");
   return parts.join(", ");
 }
@@ -301,9 +303,14 @@ function serializeSaleLine(item, product = item) {
     applyWholesaleRate: Boolean(item.applyWholesaleRate),
     applyHalfRetailRate: Boolean(item.applyHalfRetailRate),
     pricingMode: pricing.pricingMode,
+    wholesaleCartonPrice: pricing.wholesaleCartonPrice,
+    retailCartonPrice: pricing.retailCartonPrice,
     wholesalePiecePrice: pricing.wholesalePiecePrice,
+    wholesaleItemPrice: pricing.wholesaleItemPrice,
     halfRetailPiecePrice: pricing.halfRetailPiecePrice,
+    halfRetailItemPrice: pricing.halfRetailItemPrice,
     retailPiecePrice: pricing.retailPiecePrice,
+    retailItemPrice: pricing.retailItemPrice,
     loosePieceRate: pricing.loosePieceRate,
     unitPrice: pricing.unitPrice,
     lineTotal: pricing.lineTotal,
@@ -314,12 +321,6 @@ function serializeSaleLine(item, product = item) {
 function productMeta(product) {
   const parts = [product.sku, product.supplier].filter((part) => part && part !== "No SKU" && part !== "Not assigned");
   return parts.length ? parts.join(" / ") : "No SKU or supplier yet";
-}
-
-function saleLinePricingNote(line) {
-  if (line?.applyHalfRetailRate) return `Loose pieces at half-retail (${money(line.loosePieceRate ?? line.halfRetailPiecePrice)} each)`;
-  if (line?.applyWholesaleRate) return `Loose pieces at wholesale (${money(line.loosePieceRate ?? line.wholesalePiecePrice)} each)`;
-  return "";
 }
 
 function nowTime() {
@@ -577,7 +578,7 @@ function InventoryView({ products, onAddStock, onAddProduct, onEditProduct, onDe
         {filteredProducts.length ? filteredProducts.map((product) => <div className="product-row" key={product.id}>
           <div className="product-mark">{product.name.slice(0, 1)}</div>
           <div className="product-identity"><strong>{product.name}</strong><Text>{productMeta(product)}</Text></div>
-    <div className="product-stats"><div><Text>On hand</Text><strong title={`${product.stock} units`}>{stockBreakdown(product)}</strong></div><div><Text>Avg. unit cost</Text><strong>{money(unitCost(product))}</strong></div><div><Text>Piece price</Text><strong>{money(priceForSaleUnit(product, "piece"))}</strong></div></div>
+    <div className="product-stats"><div><Text>On hand</Text><strong title={`${product.stock} items total`}>{stockBreakdown(product)}</strong></div><div><Text>Avg. item cost</Text><strong>{money(unitCost(product))}</strong></div><div><Text>Retail piece price</Text><strong>{money(priceForSaleUnit(product, "piece"))}</strong></div></div>
           <Badge className="product-status" appearance="tint" color={product.stock <= product.reorder ? "warning" : "success"}>{product.stock <= product.reorder ? "Low stock" : "In stock"}</Badge>
           <div className="product-actions"><Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditProduct(product)}>Edit</Button><Button className="delete-product-button" appearance="subtle" icon={<Delete20Regular />} onClick={() => onDeleteProduct(product)}>Delete</Button></div>
         </div>) : products.length ? <EmptyState icon={Search20Regular} title="No matching products" description="Try a different name, SKU, or supplier." action={<Button appearance="subtle" onClick={() => setQuery("")}>Clear search</Button>} /> : <EmptyState icon={Box24Regular} title="No products yet" description="Add a product to start tracking stock and creating invoices." action={<Button appearance="primary" icon={<Add24Regular />} onClick={onAddProduct}>Add your first product</Button>} />}
@@ -1151,7 +1152,7 @@ function SaleEditDialog({ open, onOpenChange, products, customers, sale, onCreat
 function InvoiceDialog({ invoice, business, busy, onOpenChange, onPrint, onDownload, onEdit, onDelete }) {
   if (!invoice) return null;
   const lines = invoiceLines(invoice);
-  return <Dialog open={Boolean(invoice)} onOpenChange={(_, data) => { if (!data.open) onOpenChange(); }}><DialogSurface className="invoice-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close invoice" onClick={onOpenChange} />}>Sales invoice {invoice.id}</DialogTitle><DialogContent><article className="invoice-paper"><header className="invoice-head"><div><span className="invoice-brand">{business}</span><Text>Sales invoice</Text></div><div><strong>{invoice.id}</strong><Text>{invoice.date || invoice.createdAt || "Recorded sale"}</Text></div></header><section className="invoice-meta"><div><Text>Customer</Text><strong>{invoice.customer || "Walk-in customer"}</strong></div><div><Text>Sold by</Text><strong>{invoice.seller || "Store staff"}</strong></div><div><Text>Payment</Text><strong>{invoice.method || "Not recorded"}</strong></div><div><Text>Status</Text><Badge appearance="tint" color={statusColor(invoice.status)}>{invoice.status || "Paid"}</Badge></div></section><div className="invoice-table"><div className="invoice-table-head"><Text>#</Text><Text>Product</Text><Text>Quantity &amp; unit</Text><Text>Total</Text></div>{lines.map((line, index) => <div className="invoice-line" key={line.id || `${line.name}-${index}`}><Text className="invoice-line-number">{index + 1}</Text><div className="invoice-product-cell"><strong>{line.name || "Product"}</strong><Text>{productPackFormula(line)}</Text>{saleLinePricingNote(line) ? <Text>{saleLinePricingNote(line)}</Text> : null}</div><Text className="invoice-line-quantity">{lineQuantityLabel(line)}</Text><strong>{money(line.lineTotal)}</strong></div>)}</div><footer className="invoice-total"><span>Invoice total</span><strong>{money(invoice.amount)}</strong></footer></article></DialogContent><DialogActions className="invoice-dialog-actions">{onDelete ? <Button className="danger-button" appearance="secondary" icon={<Delete20Regular />} onClick={onDelete}>Delete</Button> : null}{onEdit ? <Button appearance="secondary" icon={<Edit20Regular />} onClick={onEdit}>Edit</Button> : null}<Button appearance="secondary" icon={<Print20Regular />} onClick={onPrint}>Print</Button><Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={busy} onClick={onDownload}>{busy ? "Creating PDF" : "Download PDF"}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+  return <Dialog open={Boolean(invoice)} onOpenChange={(_, data) => { if (!data.open) onOpenChange(); }}><DialogSurface className="invoice-dialog"><DialogBody><DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close invoice" onClick={onOpenChange} />}>Sales invoice {invoice.id}</DialogTitle><DialogContent><article className="invoice-paper"><header className="invoice-head"><div><span className="invoice-brand">{business}</span><Text>Sales invoice</Text></div><div><strong>{invoice.id}</strong><Text>{invoice.date || invoice.createdAt || "Recorded sale"}</Text></div></header><section className="invoice-meta"><div><Text>Customer</Text><strong>{invoice.customer || "Walk-in customer"}</strong></div><div><Text>Sold by</Text><strong>{invoice.seller || "Store staff"}</strong></div><div><Text>Payment</Text><strong>{invoice.method || "Not recorded"}</strong></div><div><Text>Status</Text><Badge appearance="tint" color={statusColor(invoice.status)}>{invoice.status || "Paid"}</Badge></div></section><div className="invoice-table"><div className="invoice-table-head"><Text>#</Text><Text>Product</Text><Text>Quantity &amp; unit</Text><Text>Total</Text></div>{lines.map((line, index) => <div className="invoice-line" key={line.id || `${line.name}-${index}`}><Text className="invoice-line-number">{index + 1}</Text><div className="invoice-product-cell"><strong>{line.name || "Product"}</strong><Text>{productPackFormula(line)}</Text></div><Text className="invoice-line-quantity">{lineQuantityLabel(line)}</Text><strong>{money(line.lineTotal)}</strong></div>)}</div><footer className="invoice-total"><span>Invoice total</span><strong>{money(invoice.amount)}</strong></footer></article></DialogContent><DialogActions className="invoice-dialog-actions">{onDelete ? <Button className="danger-button" appearance="secondary" icon={<Delete20Regular />} onClick={onDelete}>Delete</Button> : null}{onEdit ? <Button appearance="secondary" icon={<Edit20Regular />} onClick={onEdit}>Edit</Button> : null}<Button appearance="secondary" icon={<Print20Regular />} onClick={onPrint}>Print</Button><Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={busy} onClick={onDownload}>{busy ? "Creating PDF" : "Download PDF"}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
 }
 
 function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplier, onSave, defaultSupplier = "Not assigned", page = false }) {
@@ -1168,8 +1169,7 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
       piecesPerCarton: String(normalized.piecesPerCarton),
       itemsPerPiece: String(normalized.itemsPerPiece),
       cartonPrice: String(normalized.cartonPrice),
-      piecePrice: String(normalized.piecePrice),
-      itemPrice: String(normalized.itemPrice),
+      retailCartonPrice: String(normalized.retailCartonPrice),
       cost: normalized.cost ? String(Number(normalized.cost) * normalized.itemsPerPiece) : "",
       stock: String(stockCartons(normalized)),
       reorder: String(stockCartons({ ...normalized, stock: normalized.reorder })),
@@ -1182,19 +1182,25 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
   useEffect(() => { if (open) setShowDetails(Boolean(product)); }, [open, product]);
 
   const change = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  const validPrice = (value) => value !== "" && Number.isFinite(Number(value)) && Number(value) > 0;
+  const validPrice = (value) => value !== "" && Number.isInteger(Number(value)) && Number(value) > 0;
   const validPackageSize = (value) => Number.isInteger(Number(value)) && Number(value) >= 1;
   const validOptionalWhole = (value) => value === "" || (Number.isInteger(Number(value)) && Number(value) >= 0);
-  const validOptionalMoney = (value) => value === "" || (Number.isFinite(Number(value)) && Number(value) >= 0);
-  const cartonCoversOnePiece = validPrice(form.cartonPrice) && validPrice(form.piecePrice) && Number(form.cartonPrice) >= Number(form.piecePrice);
+  const validOptionalMoney = (value) => value === "" || (Number.isInteger(Number(value)) && Number(value) >= 0);
+  const retailCoversWholesale = validPrice(form.cartonPrice) && validPrice(form.retailCartonPrice) && Number(form.retailCartonPrice) >= Number(form.cartonPrice);
+  const previewPrices = productSalePrices({
+    piecesPerCarton: form.piecesPerCarton,
+    itemsPerPiece: form.itemsPerPiece,
+    cartonPrice: form.cartonPrice,
+    retailCartonPrice: form.retailCartonPrice,
+  });
   const hasSelectedSupplier = Boolean(form.supplier.trim() && form.supplier !== "Not assigned");
   const canSave = Boolean(form.name.trim())
     && (isEditing || hasSelectedSupplier)
     && validPackageSize(form.piecesPerCarton)
     && validPackageSize(form.itemsPerPiece)
     && validPrice(form.cartonPrice)
-    && validPrice(form.piecePrice)
-    && cartonCoversOnePiece
+    && validPrice(form.retailCartonPrice)
+    && retailCoversWholesale
     && validOptionalWhole(form.stock)
     && validOptionalWhole(form.reorder)
     && validOptionalMoney(form.cost);
@@ -1204,8 +1210,13 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
     const unchangedPackaging = Boolean(normalized && Number(form.piecesPerCarton) === normalized.piecesPerCarton && Number(form.itemsPerPiece) === normalized.itemsPerPiece);
     const unchangedStock = Boolean(unchangedPackaging && normalized && Number(form.stock) === stockCartons(normalized));
     const unchangedReorder = Boolean(unchangedPackaging && normalized && Number(form.reorder) === stockCartons({ ...normalized, stock: normalized.reorder }));
-    const itemPrice = Number(form.piecePrice) / Math.max(1, wholeNumber(form.itemsPerPiece));
-    const itemCost = form.cost === "" ? itemPrice : Number(form.cost) / Math.max(1, wholeNumber(form.itemsPerPiece));
+    const prices = productSalePrices({
+      piecesPerCarton: form.piecesPerCarton,
+      itemsPerPiece: form.itemsPerPiece,
+      cartonPrice: form.cartonPrice,
+      retailCartonPrice: form.retailCartonPrice,
+    });
+    const itemCost = form.cost === "" ? prices.retailItemPrice : Math.ceil(Number(form.cost) / Math.max(1, wholeNumber(form.itemsPerPiece)));
     onSave({
       id: product?.id || `p-${Date.now()}`,
       name: form.name.trim(),
@@ -1214,11 +1225,15 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
       unit: "items",
       piecesPerCarton: wholeNumber(form.piecesPerCarton),
       itemsPerPiece: wholeNumber(form.itemsPerPiece),
-      cartonPrice: Number(form.cartonPrice),
-      piecePrice: Number(form.piecePrice),
-      itemPrice,
+      cartonPrice: prices.wholesaleCartonPrice,
+      wholesaleCartonPrice: prices.wholesaleCartonPrice,
+      retailCartonPrice: prices.retailCartonPrice,
+      wholesalePiecePrice: prices.wholesalePiecePrice,
+      wholesaleItemPrice: prices.wholesaleItemPrice,
+      piecePrice: prices.retailPiecePrice,
+      itemPrice: prices.retailItemPrice,
       // Keep this alias for legacy workspace records and any integrations that still read price.
-      price: itemPrice,
+      price: prices.retailItemPrice,
       cost: itemCost,
       stock: unchangedStock ? normalized.stock : Math.max(0, Math.floor(Number(form.stock || 0))) * wholeNumber(form.piecesPerCarton) * wholeNumber(form.itemsPerPiece),
       reorder: unchangedReorder ? normalized.reorder : Math.max(0, Math.floor(Number(form.reorder || 0))) * wholeNumber(form.piecesPerCarton) * wholeNumber(form.itemsPerPiece),
@@ -1270,7 +1285,7 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
             </div>
 
             <section className="package-pricing">
-              <div className="package-pricing-heading"><Text weight="semibold">Packaging and selling prices</Text><Text>Tell us how the product is packed. Items are reference information only and are never entered as stock.</Text></div>
+              <div className="package-pricing-heading"><Text weight="semibold">Packaging and selling prices</Text><Text>Enter the two carton prices. Piece and item prices are calculated automatically and rounded up to whole rupees.</Text></div>
               <div className="form-grid package-pricing-grid">
                 <Field label="Pieces in one carton" required validationState={attempted && !validPackageSize(form.piecesPerCarton) ? "error" : "none"} validationMessage={attempted && !validPackageSize(form.piecesPerCarton) ? "Enter at least 1 whole piece." : undefined}>
                   <Input type="number" inputMode="numeric" min="1" step="1" value={form.piecesPerCarton} onChange={(_, data) => change("piecesPerCarton", data.value)} />
@@ -1278,14 +1293,18 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
                 <Field label="Items in one piece" required hint="For example, a piece can contain 12 individual items." validationState={attempted && !validPackageSize(form.itemsPerPiece) ? "error" : "none"} validationMessage={attempted && !validPackageSize(form.itemsPerPiece) ? "Enter at least 1 whole item." : undefined}>
                   <Input type="number" inputMode="numeric" min="1" step="1" value={form.itemsPerPiece} onChange={(_, data) => change("itemsPerPiece", data.value)} />
                 </Field>
-                <Field label="Carton price (PKR)" required validationState={attempted && (!validPrice(form.cartonPrice) || !cartonCoversOnePiece) ? "error" : "none"} validationMessage={attempted && !validPrice(form.cartonPrice) ? "Enter a price above zero." : attempted && validPrice(form.piecePrice) && !cartonCoversOnePiece ? "A carton cannot cost less than one piece." : undefined}>
-                  <Input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.cartonPrice} onChange={(_, data) => change("cartonPrice", data.value)} placeholder="0" />
+                <Field label="What's the wholesale price of one carton? (PKR)" required validationState={attempted && !validPrice(form.cartonPrice) ? "error" : "none"} validationMessage={attempted && !validPrice(form.cartonPrice) ? "Enter a whole-rupee price above zero." : undefined}>
+                  <Input type="number" inputMode="numeric" min="1" step="1" value={form.cartonPrice} onChange={(_, data) => change("cartonPrice", data.value)} placeholder="0" />
                 </Field>
-                <Field label="Piece price (PKR)" required validationState={attempted && !validPrice(form.piecePrice) ? "error" : "none"} validationMessage={attempted && !validPrice(form.piecePrice) ? "Enter a price above zero." : undefined}>
-                  <Input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.piecePrice} onChange={(_, data) => change("piecePrice", data.value)} placeholder="0" />
+                <Field label="What's the retail price of one carton? (PKR)" required validationState={attempted && (!validPrice(form.retailCartonPrice) || !retailCoversWholesale) ? "error" : "none"} validationMessage={attempted && !validPrice(form.retailCartonPrice) ? "Enter a whole-rupee price above zero." : attempted && !retailCoversWholesale ? "Retail carton price cannot be lower than wholesale." : undefined}>
+                  <Input type="number" inputMode="numeric" min="1" step="1" value={form.retailCartonPrice} onChange={(_, data) => change("retailCartonPrice", data.value)} placeholder="0" />
                 </Field>
               </div>
-              <Text className="package-pricing-note">1 carton = {wholeNumber(form.piecesPerCarton)} pieces · 1 piece = {wholeNumber(form.itemsPerPiece)} individual item{wholeNumber(form.itemsPerPiece) === 1 ? "" : "s"}.</Text>
+              <div className="derived-price-grid" aria-label="Automatically calculated selling prices">
+                <div><Text>Wholesale</Text><strong>{money(previewPrices.wholesaleCartonPrice)} / carton</strong><span>{money(previewPrices.wholesalePiecePrice)} / piece · {money(previewPrices.wholesaleItemPrice)} / item</span></div>
+                <div><Text>Retail</Text><strong>{money(previewPrices.retailCartonPrice)} / carton</strong><span>{money(previewPrices.retailPiecePrice)} / piece · {money(previewPrices.retailItemPrice)} / item</span></div>
+              </div>
+              <Text className="package-pricing-note">1 carton = {wholeNumber(form.piecesPerCarton)} pieces · 1 piece = {wholeNumber(form.itemsPerPiece)} item{wholeNumber(form.itemsPerPiece) === 1 ? "" : "s"}. Cartons sell at wholesale; pieces and items use retail unless wholesale or half-retail is selected during a sale.</Text>
             </section>
 
             <button type="button" className={showDetails ? "details-toggle open" : "details-toggle"} onClick={() => setShowDetails((current) => !current)} aria-expanded={showDetails}>
@@ -1296,7 +1315,7 @@ function ProductDialog({ open, product, onOpenChange, suppliers, onCreateSupplie
             {showDetails ? (
               <div className="form-grid details-grid">
                 <Field label="Purchase cost per piece (PKR)" hint="Optional. The app converts this to an item cost for valuation." validationState={validOptionalMoney(form.cost) ? "none" : "error"} validationMessage={validOptionalMoney(form.cost) ? undefined : "Use a number that is zero or higher."}>
-                  <Input type="number" inputMode="decimal" min="0" step="0.01" value={form.cost} onChange={(_, data) => change("cost", data.value)} placeholder={form.piecePrice || "0"} />
+                  <Input type="number" inputMode="numeric" min="0" step="1" value={form.cost} onChange={(_, data) => change("cost", data.value)} placeholder={String(previewPrices.wholesalePiecePrice || 0)} />
                 </Field>
                 <Field label="Low-stock alert at (cartons)" hint="Warn me when packaged stock drops to this." validationState={validOptionalWhole(form.reorder) ? "none" : "error"} validationMessage={validOptionalWhole(form.reorder) ? undefined : "Use a whole number of cartons, zero or higher."}>
                   <Input type="number" inputMode="numeric" min="0" step="1" value={form.reorder} onChange={(_, data) => change("reorder", data.value)} placeholder="0" />
@@ -1543,7 +1562,7 @@ function PurchaseDialog({ open, onOpenChange, products, suppliers, onCreateSuppl
   const product = products.find((item) => item.id === productId);
   const itemsReceived = product ? Number(quantity) * itemsPerSaleUnit(product, purchaseUnit) : 0;
   const total = quantity * cost;
-  const defaultCostForUnit = (selected, unit) => Math.round(unitCost(selected) * itemsPerSaleUnit(selected, unit) * 100) / 100;
+  const defaultCostForUnit = (selected, unit) => Math.ceil(unitCost(selected) * itemsPerSaleUnit(selected, unit));
   const chooseProduct = (id) => {
     const selected = products.find((item) => item.id === id);
     setProductId(id);
@@ -1557,7 +1576,7 @@ function PurchaseDialog({ open, onOpenChange, products, suppliers, onCreateSuppl
     setPurchaseUnit(unit);
     if (product) setCost(defaultCostForUnit(product, unit));
   };
-  const canSubmit = Boolean(product && supplier && Number.isFinite(Number(cost)) && Number(cost) > 0 && Number.isInteger(Number(quantity)) && Number(quantity) >= 1);
+  const canSubmit = Boolean(product && supplier && Number.isInteger(Number(cost)) && Number(cost) > 0 && Number.isInteger(Number(quantity)) && Number(quantity) >= 1);
   const submit = () => {
     if (!canSubmit) return;
     onComplete({ product, supplier, purchaseUnit, quantity: Number(quantity), quantityInItems: itemsReceived, cost: Number(cost), total, status });
@@ -1572,7 +1591,7 @@ function PurchaseDialog({ open, onOpenChange, products, suppliers, onCreateSuppl
           <DialogContent>
             {products.length ? (
               <>
-                <Text className="dialog-helper">Receive cartons or pieces. The app calculates the internal quantity from the product packaging and recalculates average cost.</Text>
+                <Text className="dialog-helper">Receive cartons, pieces, or items. The app calculates the item total from the product packaging and recalculates average cost.</Text>
                 <div className="form-grid">
                   <div className="full-field">
                     <QuickPartyPicker label="Supplier" type="Supplier" contacts={suppliers} value={supplier} onChange={setSupplier} onCreate={onCreateSupplier} />
@@ -1594,7 +1613,7 @@ function PurchaseDialog({ open, onOpenChange, products, suppliers, onCreateSuppl
                     <Input type="number" inputMode="numeric" min="1" step="1" value={String(quantity)} onChange={(_, data) => setQuantity(Math.max(1, Math.floor(Number(data.value) || 1)))} />
                   </Field>
                   <Field label={`Cost per ${saleUnitLabel(purchaseUnit).toLowerCase()} (PKR)`} required>
-                    <Input type="number" inputMode="decimal" min="0" value={String(cost || "")} onChange={(_, data) => setCost(Number(data.value))} placeholder="0" />
+                    <Input type="number" inputMode="numeric" min="1" step="1" value={String(cost || "")} onChange={(_, data) => setCost(Number(data.value))} placeholder="0" />
                   </Field>
                   <Field className="full-field" label="Payment">
                     <Dropdown value={status === "Due" ? "Pay later" : "Paid now"} selectedOptions={[status]} onOptionSelect={(_, data) => setStatus(data.optionValue)}>
@@ -2162,7 +2181,7 @@ function AccountantApp() {
     replaceDialogRoute("invoice", invoice.id);
     setNotice(`${id} posted. Inventory and ledger were updated.`);
   };
-  const storeInventoryEvent = async ({ eventType, product, quantity, amount = 0, sourceSaleId = "", customer = "", note = "" }) => {
+  const storeInventoryEvent = async ({ eventType, product, quantity, quantityUnit = "item", quantityCount = quantity, amount = 0, sourceSaleId = "", customer = "", note = "" }) => {
     const localId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `inventory-event-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const quantityDelta = eventType === "sale" ? -quantity : eventType === "refund" ? quantity : 0;
     const damagedQuantity = eventType === "damage_return" ? quantity : 0;
@@ -2171,6 +2190,8 @@ function AccountantApp() {
       eventType,
       productId: product.id,
       quantity,
+      quantityUnit,
+      quantityCount,
       quantityDelta,
       damagedQuantity,
       amount,
@@ -2191,17 +2212,24 @@ function AccountantApp() {
       source_sale_id: sourceSaleId || null,
       customer_name: customer || null,
       notes: note || null,
-      metadata: { product_name: product.name, supplier: product.supplier || "Not assigned" },
+      metadata: {
+        product_name: product.name,
+        supplier: product.supplier || "Not assigned",
+        quantity_unit: quantityUnit,
+        quantity_count: quantityCount,
+      },
       occurred_at: localEvent.occurredAt,
     }).select().single();
     if (error) return false;
     if (data) setInventoryEvents((current) => current.map((event) => event.id === localId ? data : event));
     return true;
   };
-  const recordInventoryTransaction = async ({ type, product, quantity, customer, sourceSale }) => {
+  const recordInventoryTransaction = async ({ type, product, quantity, quantityUnit = "item", customer, sourceSale }) => {
     const currentProduct = products.find((item) => item.id === product?.id);
-    const requestedQuantity = Math.max(0, Math.floor(Number(quantity) || 0));
-    if (!currentProduct || requestedQuantity < 1) {
+    const requestedCount = Math.max(0, Math.floor(Number(quantity) || 0));
+    const requestedQuantity = requestedCount * itemsPerSaleUnit(currentProduct, quantityUnit);
+    const requestedLabel = `${requestedCount} ${saleUnitLabel(quantityUnit, requestedCount).toLowerCase()}`;
+    if (!currentProduct || requestedCount < 1) {
       setNotice("Choose a valid product and quantity.");
       return false;
     }
@@ -2212,7 +2240,12 @@ function AccountantApp() {
       }
       const id = nextReference("SAL", sales);
       const createdAt = new Date();
-      const line = serializeSaleLine({ ...currentProduct, cartonQuantity: 0, pieceQuantity: 0, itemQuantity: requestedQuantity }, currentProduct);
+      const line = serializeSaleLine({
+        ...currentProduct,
+        cartonQuantity: quantityUnit === "carton" ? requestedCount : 0,
+        pieceQuantity: quantityUnit === "piece" ? requestedCount : 0,
+        itemQuantity: quantityUnit === "item" ? requestedCount : 0,
+      }, currentProduct);
       const total = Number(line.lineTotal) || 0;
       const invoice = {
         id,
@@ -2230,7 +2263,7 @@ function AccountantApp() {
       setSales((current) => [invoice, ...current]);
       setProducts((current) => current.map((item) => item.id === currentProduct.id ? { ...item, stock: Math.max(0, Number(item.stock) - requestedQuantity) } : item));
       setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `Sales invoice ${id} recorded from the inventory workspace`, debit: total, credit: total, state: "Posted" }, ...current]);
-      const audited = await storeInventoryEvent({ eventType: "sale", product: currentProduct, quantity: requestedQuantity, amount: total, customer: invoice.customer, sourceSaleId: id, note: "Sale recorded from inventory workspace" });
+      const audited = await storeInventoryEvent({ eventType: "sale", product: currentProduct, quantity: requestedQuantity, quantityUnit, quantityCount: requestedCount, amount: total, customer: invoice.customer, sourceSaleId: id, note: `Sale recorded from inventory workspace: ${requestedLabel}` });
       setNotice(audited ? `${id} recorded. Stock and supplier analytics are updated.` : `${id} recorded. The local workspace updated, but the cloud audit entry needs to sync.`);
       return true;
     }
@@ -2251,7 +2284,7 @@ function AccountantApp() {
       setNotice("That return quantity is higher than the quantity remaining on the sale.");
       return false;
     }
-    const refundAmount = Math.round(((Number(sourceLine.lineTotal) || 0) / Math.max(1, soldQuantity) * requestedQuantity + Number.EPSILON) * 100) / 100;
+    const refundAmount = Math.ceil((Number(sourceLine.lineTotal) || 0) / Math.max(1, soldQuantity) * requestedQuantity);
     const returnCustomer = sourceSale.customer || "Walk-in customer";
     if (type === "refund") {
       setProducts((current) => current.map((item) => item.id === currentProduct.id ? { ...item, stock: Number(item.stock) + requestedQuantity } : item));
@@ -2260,9 +2293,9 @@ function AccountantApp() {
     }
     if (sourceSale.status === "Due") adjustContactBalances([{ name: returnCustomer, amount: -refundAmount }]);
     const outcome = type === "refund" ? "Customer return to stock" : "Damaged customer return";
-    setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `${outcome} for ${currentProduct.name} from ${sourceSale.id}`, debit: refundAmount, credit: refundAmount, state: "Posted" }, ...current]);
-    const audited = await storeInventoryEvent({ eventType: type, product: currentProduct, quantity: requestedQuantity, amount: refundAmount, sourceSaleId: sourceSale.id, customer: returnCustomer, note: outcome });
-    setNotice(audited ? `${outcome} recorded. Inventory and analytics are updated.` : `${outcome} recorded locally. The cloud audit entry needs to sync.`);
+    setJournals((current) => [{ id: nextReference("JV", current), date: todayLabel(), memo: `${outcome}: ${requestedLabel} of ${currentProduct.name} from ${sourceSale.id}`, debit: refundAmount, credit: refundAmount, state: "Posted" }, ...current]);
+    const audited = await storeInventoryEvent({ eventType: type, product: currentProduct, quantity: requestedQuantity, quantityUnit, quantityCount: requestedCount, amount: refundAmount, sourceSaleId: sourceSale.id, customer: returnCustomer, note: `${outcome}: ${requestedLabel}` });
+    setNotice(audited ? `${outcome} recorded for ${requestedLabel}. Inventory and analytics are updated.` : `${outcome} for ${requestedLabel} was recorded locally. The cloud audit entry needs to sync.`);
     return true;
   };
   const postSalespersonSale = async ({ cart, customer, method }) => {

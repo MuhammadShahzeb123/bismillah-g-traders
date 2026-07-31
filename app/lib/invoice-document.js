@@ -1,18 +1,12 @@
 import { lineQuantityLabel, productPackFormula } from "./sale-pricing";
 
 const pdfMoney = new Intl.NumberFormat("en-PK", {
-  maximumFractionDigits: 2,
+  maximumFractionDigits: 0,
   minimumFractionDigits: 0,
 });
 
 function amount(value) {
   return `PKR ${pdfMoney.format(Number(value) || 0)}`;
-}
-
-function pricingNote(line) {
-  if (line?.applyHalfRetailRate) return `Loose pieces at half-retail (${amount(line.loosePieceRate ?? line.halfRetailPiecePrice)} each)`;
-  if (line?.applyWholesaleRate) return `Loose pieces at wholesale (${amount(line.loosePieceRate ?? line.wholesalePiecePrice)} each)`;
-  return "";
 }
 
 function safe(value) {
@@ -90,7 +84,7 @@ export async function downloadInvoicePdf(invoice, businessName) {
   document.setFont("helvetica", "normal");
   document.setTextColor(21, 32, 30);
   lines.forEach((line, index) => {
-    const details = [productPackFormula(line), pricingNote(line)].filter(Boolean).join(" / ");
+    const details = productPackFormula(line);
     const productName = document.splitTextToSize(line.name || "Product", 90);
     const productDetails = document.splitTextToSize(details, 90);
     const rowHeight = Math.max(12, (productName.length * 4.5) + (productDetails.length * 3.6) + 2);
@@ -133,7 +127,7 @@ export function printInvoice(invoice, businessName) {
   const rows = invoiceLines(invoice).map((line, index) => `
     <tr>
       <td>${safe(index + 1)}</td>
-      <td><strong>${safe(line.name || "Product")}</strong><small>${safe([productPackFormula(line), pricingNote(line)].filter(Boolean).join(" / "))}</small></td>
+      <td><strong>${safe(line.name || "Product")}</strong><small>${safe(productPackFormula(line))}</small></td>
       <td>${safe(lineQuantityLabel(line))}</td>
       <td>${safe(amount(line.lineTotal))}</td>
     </tr>`).join("");

@@ -369,8 +369,13 @@ button { cursor: pointer; }
 .package-pricing-heading { display: grid; gap: 3px; }
 .package-pricing-heading .fui-Text:first-child { color: var(--teal-deep); font-size: 13px; }
 .package-pricing-heading .fui-Text:last-child, .package-pricing-note { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
-.package-pricing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 0; }
+.package-pricing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 0; }
 .package-pricing-note { display: block; padding-top: 1px; }
+.derived-price-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.derived-price-grid > div { display: grid; gap: 3px; padding: 11px 12px; border: 1px solid #d4e4de; border-radius: 10px; background: #fff; }
+.derived-price-grid .fui-Text { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.derived-price-grid strong { color: var(--teal-deep); font-size: 13px; }
+.derived-price-grid span { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 .product-supplier-field { display: grid; gap: 13px; margin: 0 0 18px; padding: 15px; border: 1px solid #c9ddd6; border-radius: 14px; background: #f4f9f7; }
 .product-supplier-heading { display: grid; gap: 3px; }
 .product-supplier-heading .fui-Text:first-child { color: var(--teal-deep); font-size: 13px; }
@@ -481,7 +486,7 @@ button { cursor: pointer; }
 .sale-line-remove:hover { color: var(--danger); }
 .sale-line-remove svg { width: 16px; height: 16px; }
 .sale-line-pack { display: block; color: var(--muted); font-size: 11px; margin-top: -4px; }
-.sale-qty-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sale-qty-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .sale-price-choice { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--surface); }
 .sale-price-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 2px 2px; }
 .sale-price-choice-head > span { color: var(--ink); font-size: 12px; font-weight: 700; }
@@ -791,6 +796,7 @@ button { cursor: pointer; }
   .full-field { grid-column: auto; }
   .package-pricing { padding: 14px; }
   .package-pricing-grid { grid-template-columns: minmax(0, 1fr); }
+  .derived-price-grid { grid-template-columns: minmax(0, 1fr); }
   .field-with-action, .quick-add-row { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
   .field-with-action > .fui-Button, .quick-add-row .fui-Button { width: 100%; min-height: var(--tap); }
 

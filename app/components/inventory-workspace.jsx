@@ -48,6 +48,31 @@ function quantity(value) {
   return new Intl.NumberFormat("en-PK", { maximumFractionDigits: 0 }).format(Math.max(0, number(value)));
 }
 
+const quantityUnitOptions = [
+  ["carton", "Carton"],
+  ["piece", "Piece"],
+  ["item", "Item"],
+];
+
+function quantityUnitSize(product, unit) {
+  const piecesPerCarton = Math.max(1, Math.floor(number(product?.piecesPerCarton)) || 1);
+  const itemsPerPiece = Math.max(1, Math.floor(number(product?.itemsPerPiece)) || 1);
+  if (unit === "carton") return piecesPerCarton * itemsPerPiece;
+  if (unit === "piece") return itemsPerPiece;
+  return 1;
+}
+
+function quantityUnitLabel(unit, count = 1) {
+  const label = (quantityUnitOptions.find(([value]) => value === unit) || ["item", "Item"])[1];
+  return Number(count) === 1 ? label : `${label}s`;
+}
+
+function preferredQuantityUnit(product, availableItems) {
+  if (availableItems >= quantityUnitSize(product, "carton")) return "carton";
+  if (availableItems >= quantityUnitSize(product, "piece")) return "piece";
+  return "item";
+}
+
 function stockBreakdown(product) {
   const stock = Math.max(0, Math.floor(number(product?.stock)));
   const piecesPerCarton = Math.max(1, Math.floor(number(product?.piecesPerCarton)) || 1);
@@ -64,7 +89,7 @@ function stockBreakdown(product) {
     looseItems,
     primary: `${quantity(cartons)} carton${cartons === 1 ? "" : "s"}`,
     secondary: looseItems ? `${pieceText} · ${quantity(looseItems)} item${looseItems === 1 ? "" : "s"}` : pieceText,
-    compact: `${quantity(cartons)} ctn · ${quantity(pieces)} pcs${looseItems ? ` · ${quantity(looseItems)} items` : ""}`,
+    compact: `${quantity(cartons)} carton${cartons === 1 ? "" : "s"} · ${quantity(pieces)} piece${pieces === 1 ? "" : "s"}${looseItems ? ` · ${quantity(looseItems)} item${looseItems === 1 ? "" : "s"}` : ""}`,
   };
 }
 
@@ -85,7 +110,7 @@ function packedLabels(breakdown) {
   const piecesLabel = `${quantity(pieces)} piece${pieces === 1 ? "" : "s"}`;
   return {
     primary: `${quantity(cartons)} carton${cartons === 1 ? "" : "s"}`,
-    secondary: looseItems ? `${piecesLabel} · ${quantity(looseItems)} loose item${looseItems === 1 ? "" : "s"}` : piecesLabel,
+    secondary: looseItems ? `${piecesLabel} · ${quantity(looseItems)} item${looseItems === 1 ? "" : "s"}` : piecesLabel,
   };
 }
 
@@ -263,6 +288,7 @@ function SupplierActivityList({ groups, activity, onSelectSupplier }) {
 function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
   const [productId, setProductId] = useState("");
   const [sourceSaleId, setSourceSaleId] = useState("");
+  const [quantityUnit, setQuantityUnit] = useState("carton");
   const [amount, setAmount] = useState("1");
   const [customer, setCustomer] = useState("");
   const [productQuery, setProductQuery] = useState("");
@@ -271,13 +297,14 @@ function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
   const type = state?.type || "sale";
   const fixedProduct = state?.product || null;
   const selectedProduct = fixedProduct || products.find((product) => product.id === productId) || null;
+  const isReturn = type !== "sale";
   const returnSales = selectedProduct ? sales.filter((sale) => sale.status !== "Void" && (sale.items || []).some((line) => lineProductId(line) === selectedProduct.id)) : [];
   const sourceSale = returnSales.find((sale) => sale.id === sourceSaleId) || returnSales[0] || null;
   const sourceLine = sourceSale?.items?.find((line) => lineProductId(line) === selectedProduct?.id) || null;
   const returnedAlready = events.filter((event) => eventProductId(event) === selectedProduct?.id && eventSourceSaleId(event) === sourceSale?.id && ["refund", "damage_return"].includes(eventType(event))).reduce((sum, event) => sum + eventQuantity(event), 0);
   const sourceAvailable = Math.max(0, lineQuantity(sourceLine) - returnedAlready);
-  const isReturn = type !== "sale";
-  const maximum = isReturn ? sourceAvailable : Math.max(0, number(selectedProduct?.stock));
+  const maximumItems = isReturn ? sourceAvailable : Math.max(0, number(selectedProduct?.stock));
+  const maximum = Math.floor(maximumItems / quantityUnitSize(selectedProduct, quantityUnit));
   const matchingProducts = products.filter((product) => !productQuery.trim() || [product.name, product.sku, product.supplier].some((value) => String(value || "").toLocaleLowerCase().includes(productQuery.trim().toLocaleLowerCase()))).slice(0, 8);
   const title = type === "sale" ? "Record sale" : type === "refund" ? "Return to stock" : "Damaged return";
   const helper = type === "sale"
@@ -290,6 +317,7 @@ function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
     if (!state) return;
     setProductId(state.product?.id || "");
     setSourceSaleId("");
+    setQuantityUnit("carton");
     setAmount("1");
     setCustomer("");
     setProductQuery("");
@@ -301,15 +329,21 @@ function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
     if (sourceSale?.id && sourceSale.id !== sourceSaleId) setSourceSaleId(sourceSale.id);
   }, [sourceSale, sourceSaleId]);
 
+  useEffect(() => {
+    if (!selectedProduct) return;
+    setQuantityUnit(preferredQuantityUnit(selectedProduct, maximumItems));
+    setAmount("1");
+  }, [maximumItems, selectedProduct?.id, sourceSale?.id]);
+
   if (!state) return null;
   const submit = async () => {
     const requested = Math.floor(number(amount));
     if (!selectedProduct) return setMessage("Choose a product first.");
-    if (requested < 1) return setMessage("Enter at least one item.");
+    if (requested < 1) return setMessage(`Enter at least one ${quantityUnitLabel(quantityUnit).toLowerCase()}.`);
     if (requested > maximum) return setMessage(isReturn ? "This quantity is more than the remaining quantity on that sale." : "This quantity is more than the available stock.");
     if (isReturn && !sourceSale) return setMessage("Choose the original sale for this return.");
     setBusy(true);
-    const result = await onCommit({ type, product: selectedProduct, quantity: requested, customer: customer.trim(), sourceSale });
+    const result = await onCommit({ type, product: selectedProduct, quantity: requested, quantityUnit, customer: customer.trim(), sourceSale });
     setBusy(false);
     if (result === false) return;
     onClose();
@@ -327,14 +361,24 @@ function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
               {returnSales.map((sale) => <Option key={sale.id} value={sale.id}>{sale.id} - {sale.customer || "Walk-in customer"}</Option>)}
             </Dropdown>
           </Field> : selectedProduct ? <Field label="Customer" hint="Optional for a walk-in sale"><Input value={customer} maxLength={100} onChange={(_, data) => setCustomer(data.value)} placeholder="Walk-in customer" /></Field> : <p className="inventory-dialog-copy">Choose a product to continue.</p>}
-          {selectedProduct && !returnSales.length && isReturn ? <p className="inventory-dialog-error">No completed sale for this product is available to return.</p> : selectedProduct ? <Field label={isReturn ? "Items returned" : "Items sold"} hint={`Maximum available: ${quantity(maximum)}`} required>
-            <Input type="number" inputMode="numeric" min="1" max={Math.max(1, maximum)} step="1" value={amount} onChange={(_, data) => { setAmount(data.value.replace(/[^0-9]/g, "")); setMessage(""); }} />
-          </Field> : null}
+          {selectedProduct && !returnSales.length && isReturn ? <p className="inventory-dialog-error">No completed sale for this product is available to return.</p> : selectedProduct ? <>
+            <Field label="Quantity type" hint="Carton is selected first when a full carton is available.">
+              <Dropdown value={quantityUnitLabel(quantityUnit)} selectedOptions={[quantityUnit]} onOptionSelect={(_, data) => { setQuantityUnit(data.optionValue); setAmount("1"); setMessage(""); }}>
+                {quantityUnitOptions.map(([value, label]) => {
+                  const available = Math.floor(maximumItems / quantityUnitSize(selectedProduct, value));
+                  return <Option key={value} value={value} disabled={available < 1}>{label} ({quantity(available)} available)</Option>;
+                })}
+              </Dropdown>
+            </Field>
+            <Field label={`${quantityUnitLabel(quantityUnit, 2)} ${isReturn ? "returned" : "sold"}`} hint={`Maximum available: ${quantity(maximum)} ${quantityUnitLabel(quantityUnit, maximum).toLowerCase()} (${quantity(maximumItems)} items total)`} required>
+              <Input type="number" inputMode="numeric" min="1" max={Math.max(1, maximum)} step="1" value={amount} onChange={(_, data) => { setAmount(data.value.replace(/[^0-9]/g, "")); setMessage(""); }} />
+            </Field>
+          </> : null}
           {message ? <p className="inventory-dialog-error" role="alert">{message}</p> : null}
         </DialogContent>
         <DialogActions>
           <Button appearance="secondary" onClick={onClose}>Cancel</Button>
-          <Button appearance="primary" disabled={busy || !selectedProduct || (isReturn && !returnSales.length)} onClick={submit}>{busy ? "Saving" : type === "sale" ? "Record sale" : type === "refund" ? "Refund to stock" : "Refund as damaged"}</Button>
+          <Button appearance="primary" disabled={busy || !selectedProduct || maximum < 1 || (isReturn && !returnSales.length)} onClick={submit}>{busy ? "Saving" : type === "sale" ? "Record sale" : type === "refund" ? "Refund to stock" : "Refund as damaged"}</Button>
         </DialogActions>
       </DialogBody>
     </DialogSurface>

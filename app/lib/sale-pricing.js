@@ -14,8 +14,13 @@ function nonNegativeWhole(value) {
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
 }
 
-function currencyAmount(value) {
-  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+function positiveMoney(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : 0;
+}
+
+export function roundUpPrice(value) {
+  return Math.ceil(positiveMoney(value));
 }
 
 function hasStructuredQuantities(line) {
@@ -43,11 +48,32 @@ export function saleUnitLabel(saleUnit, quantity = 1) {
   return Number(quantity) === 1 ? label : `${label}s`;
 }
 
+export function productSalePrices(product) {
+  const { piecesPerCarton, itemsPerPiece } = productPackaging(product);
+  const legacyItemPrice = positiveMoney(product?.itemPrice ?? product?.price);
+  const legacyPiecePrice = positiveMoney(product?.piecePrice) || (legacyItemPrice * itemsPerPiece);
+  const wholesaleCartonPrice = roundUpPrice(positiveMoney(product?.wholesaleCartonPrice) || positiveMoney(product?.cartonPrice) || legacyPiecePrice * piecesPerCarton);
+  const retailCartonPrice = roundUpPrice(positiveMoney(product?.retailCartonPrice) || legacyPiecePrice * piecesPerCarton);
+  const wholesalePiecePrice = roundUpPrice(wholesaleCartonPrice / piecesPerCarton);
+  const wholesaleItemPrice = roundUpPrice(wholesalePiecePrice / itemsPerPiece);
+  const retailPiecePrice = roundUpPrice(retailCartonPrice / piecesPerCarton);
+  const retailItemPrice = roundUpPrice(retailPiecePrice / itemsPerPiece);
+
+  return {
+    wholesaleCartonPrice,
+    retailCartonPrice,
+    wholesalePiecePrice,
+    wholesaleItemPrice,
+    retailPiecePrice,
+    retailItemPrice,
+  };
+}
+
 export function priceForSaleUnit(product, saleUnit) {
-  const itemPrice = Number(product?.itemPrice ?? product?.price) || 0;
-  if (saleUnit === "carton") return Number(product?.cartonPrice ?? itemPrice) || 0;
-  if (saleUnit === "piece") return Number(product?.piecePrice ?? itemPrice) || 0;
-  return itemPrice;
+  const prices = productSalePrices(product);
+  if (saleUnit === "carton") return prices.wholesaleCartonPrice;
+  if (saleUnit === "piece") return prices.retailPiecePrice;
+  return prices.retailItemPrice;
 }
 
 /**
@@ -56,9 +82,7 @@ export function priceForSaleUnit(product, saleUnit) {
  * to the previous whole rupee (125 wholesale + 130 retail => 127 half-retail).
  */
 export function halfRetailPiecePrice(product) {
-  const { piecesPerCarton } = productPackaging(product);
-  const wholesalePiecePrice = priceForSaleUnit(product, "carton") / piecesPerCarton;
-  const retailPiecePrice = priceForSaleUnit(product, "piece");
+  const { wholesalePiecePrice, retailPiecePrice } = productSalePrices(product);
   return Math.floor((wholesalePiecePrice + retailPiecePrice) / 2);
 }
 
@@ -115,18 +139,22 @@ export function primarySaleUnit(line) {
 
 /**
  * Calculates the price for one product line from the smallest stock unit up.
- * Cartons always use the saved carton price. Loose pieces are priced
- * independently at retail, half-retail, or wholesale, even when the same line
- * also contains cartons.
+ * Cartons always use the saved wholesale carton price. Pieces and items are
+ * priced at retail unless half-retail or wholesale is selected for the line.
  */
 export function calculateSaleLine(product, line) {
   const quantities = lineQuantities(line);
   const { piecesPerCarton, itemsPerPiece } = productPackaging(product);
-  const cartonPrice = priceForSaleUnit(product, "carton");
-  const retailPiecePrice = priceForSaleUnit(product, "piece");
-  const retailItemPrice = priceForSaleUnit(product, "item");
-  const wholesalePiecePrice = cartonPrice / piecesPerCarton;
+  const {
+    wholesaleCartonPrice,
+    retailCartonPrice,
+    wholesalePiecePrice,
+    wholesaleItemPrice,
+    retailPiecePrice,
+    retailItemPrice,
+  } = productSalePrices(product);
   const halfRetailPrice = halfRetailPiecePrice(product);
+  const halfRetailItemPrice = roundUpPrice(halfRetailPrice / itemsPerPiece);
   const applyWholesaleRate = Boolean(line?.applyWholesaleRate);
   const applyHalfRetailRate = !applyWholesaleRate && Boolean(line?.applyHalfRetailRate);
   const loosePieceRate = applyWholesaleRate
@@ -134,11 +162,13 @@ export function calculateSaleLine(product, line) {
     : applyHalfRetailRate
       ? halfRetailPrice
       : retailPiecePrice;
-  const cartonSubtotal = quantities.cartons * cartonPrice;
+  const cartonSubtotal = quantities.cartons * wholesaleCartonPrice;
   const pieceSubtotal = quantities.pieces * loosePieceRate;
-  const itemRate = applyWholesaleRate || applyHalfRetailRate
-    ? loosePieceRate / itemsPerPiece
-    : retailItemPrice;
+  const itemRate = applyWholesaleRate
+    ? wholesaleItemPrice
+    : applyHalfRetailRate
+      ? halfRetailItemPrice
+      : retailItemPrice;
   const itemSubtotal = quantities.items * itemRate;
   const [saleUnit, quantity] = primarySaleUnit({
     cartonQuantity: quantities.cartons,
@@ -162,13 +192,18 @@ export function calculateSaleLine(product, line) {
     applyWholesaleRate,
     applyHalfRetailRate,
     pricingMode: applyWholesaleRate ? "wholesale" : applyHalfRetailRate ? "half-retail" : quantities.cartons > 0 ? "carton-and-retail" : "retail",
-    wholesalePiecePrice: currencyAmount(wholesalePiecePrice),
-    halfRetailPiecePrice: currencyAmount(halfRetailPrice),
-    retailPiecePrice: currencyAmount(retailPiecePrice),
-    loosePieceRate: currencyAmount(loosePieceRate),
-    itemRate: currencyAmount(itemRate),
-    unitPrice: currencyAmount(quantities.cartons ? cartonPrice : quantities.pieces ? loosePieceRate : itemRate),
-    lineTotal: currencyAmount(cartonSubtotal + pieceSubtotal + itemSubtotal),
+    wholesaleCartonPrice,
+    retailCartonPrice,
+    wholesalePiecePrice,
+    wholesaleItemPrice,
+    halfRetailPiecePrice: halfRetailPrice,
+    halfRetailItemPrice,
+    retailPiecePrice,
+    retailItemPrice,
+    loosePieceRate,
+    itemRate,
+    unitPrice: quantities.cartons ? wholesaleCartonPrice : quantities.pieces ? loosePieceRate : itemRate,
+    lineTotal: Math.ceil(cartonSubtotal + pieceSubtotal + itemSubtotal),
   };
 }
 
@@ -192,10 +227,16 @@ export function createSaleLine(product, input = {}) {
     applyWholesaleRate: calculated.applyWholesaleRate,
     applyHalfRetailRate: calculated.applyHalfRetailRate,
     pricingMode: calculated.pricingMode,
+    wholesaleCartonPrice: calculated.wholesaleCartonPrice,
+    retailCartonPrice: calculated.retailCartonPrice,
     wholesalePiecePrice: calculated.wholesalePiecePrice,
+    wholesaleItemPrice: calculated.wholesaleItemPrice,
     halfRetailPiecePrice: calculated.halfRetailPiecePrice,
+    halfRetailItemPrice: calculated.halfRetailItemPrice,
     retailPiecePrice: calculated.retailPiecePrice,
+    retailItemPrice: calculated.retailItemPrice,
     loosePieceRate: calculated.loosePieceRate,
+    itemRate: calculated.itemRate,
     unitPrice: calculated.unitPrice,
     lineTotal: calculated.lineTotal,
   };
@@ -207,7 +248,7 @@ export function itemCostRate(product) {
 }
 
 export function stockRateForUnit(product, saleUnit) {
-  return currencyAmount(itemCostRate(product) * itemsPerSaleUnit(product, saleUnit));
+  return roundUpPrice(itemCostRate(product) * itemsPerSaleUnit(product, saleUnit));
 }
 
 /**
@@ -219,9 +260,9 @@ export function calculateStockReceiptLine(product, line) {
   const cartonRate = Number(line?.cartonRate);
   const pieceRate = Number(line?.pieceRate);
   const itemRate = Number(line?.itemRate);
-  const safeCartonRate = Number.isFinite(cartonRate) && cartonRate >= 0 ? cartonRate : stockRateForUnit(product, "carton");
-  const safePieceRate = Number.isFinite(pieceRate) && pieceRate >= 0 ? pieceRate : stockRateForUnit(product, "piece");
-  const safeItemRate = Number.isFinite(itemRate) && itemRate >= 0 ? itemRate : stockRateForUnit(product, "item");
+  const safeCartonRate = Number.isFinite(cartonRate) && cartonRate >= 0 ? Math.ceil(cartonRate) : stockRateForUnit(product, "carton");
+  const safePieceRate = Number.isFinite(pieceRate) && pieceRate >= 0 ? Math.ceil(pieceRate) : stockRateForUnit(product, "piece");
+  const safeItemRate = Number.isFinite(itemRate) && itemRate >= 0 ? Math.ceil(itemRate) : stockRateForUnit(product, "item");
   const quantityInItems = itemQuantityForLine({
     cartonQuantity: quantities.cartons,
     pieceQuantity: quantities.pieces,
@@ -235,10 +276,10 @@ export function calculateStockReceiptLine(product, line) {
       pieceQuantity: quantities.pieces,
       itemQuantity: quantities.items,
     }),
-    cartonRate: currencyAmount(safeCartonRate),
-    pieceRate: currencyAmount(safePieceRate),
-    itemRate: currencyAmount(safeItemRate),
-    total: currencyAmount((quantities.cartons * safeCartonRate) + (quantities.pieces * safePieceRate) + (quantities.items * safeItemRate)),
+    cartonRate: safeCartonRate,
+    pieceRate: safePieceRate,
+    itemRate: safeItemRate,
+    total: Math.ceil((quantities.cartons * safeCartonRate) + (quantities.pieces * safePieceRate) + (quantities.items * safeItemRate)),
   };
 }
 

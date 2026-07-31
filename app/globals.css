@@ -975,8 +975,9 @@ button { cursor: pointer; }
 .inventory-stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: 18px; }
 .inventory-stat-grid > div { min-width: 0; padding: 4px 18px; border-left: 1px solid var(--inventory-line); }
 .inventory-stat-grid > div:first-child { padding-left: 0; border-left: 0; }
-.inventory-stat-grid span, .supplier-node-stock small, .tree-stock small, .supplier-activity-row small, .inventory-dialog-product small { display: block; color: var(--inventory-muted); font-size: 11px; }
+.inventory-stat-grid span, .inventory-stock-breakdown small, .supplier-node-stock small, .tree-stock small, .supplier-activity-row small, .inventory-dialog-product small { display: block; color: var(--inventory-muted); font-size: 11px; }
 .inventory-stat-grid strong { display: block; margin-top: 5px; font-size: clamp(18px, 2.4vw, 25px); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.inventory-stock-breakdown small { margin-top: 3px; }
 .inventory-product-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--inventory-line); }
 .inventory-tree-panel { margin-top: 14px; overflow: hidden; }
 .analytics-tree-panel { border-color: #c8ddd6; }
@@ -1003,7 +1004,7 @@ button { cursor: pointer; }
 .supplier-node-main strong { font-size: 14px; }
 .supplier-node-main small { color: var(--inventory-muted); font-size: 11px; }
 .supplier-node-icon { width: 34px; height: 34px; display: grid; place-items: center; color: var(--inventory-accent-deep); border-radius: 10px; background: var(--inventory-accent-soft); flex: none; }
-.supplier-node-stock, .tree-stock { min-width: 76px; text-align: right; }
+.supplier-node-stock, .tree-stock { min-width: 94px; text-align: right; }
 .supplier-node-stock strong, .tree-stock strong { display: block; margin-top: 2px; font-size: 14px; }
 .supplier-product-branch { margin-left: 31px; border-left: 1px solid #d3e1dc; }
 .tree-product { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 70px; padding: 8px 15px 8px 18px; border-top: 1px solid #eef3f0; }
@@ -1097,6 +1098,7 @@ button { cursor: pointer; }
   .inventory-heading p { font-size: 13px; }
   .inventory-overview-panel { padding: 15px; }
   .supplier-node-stock { min-width: 48px; }
+  .tree-stock { min-width: 78px; }
   .supplier-node-stock small, .tree-stock small { font-size: 10px; }
   .tree-product-copy small { max-width: 17ch; }
   .inventory-tree-search { flex-basis: 0; }

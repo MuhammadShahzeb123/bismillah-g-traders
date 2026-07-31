@@ -45,6 +45,26 @@ function quantity(value) {
   return new Intl.NumberFormat("en-PK", { maximumFractionDigits: 0 }).format(Math.max(0, number(value)));
 }
 
+function stockBreakdown(product) {
+  const stock = Math.max(0, Math.floor(number(product?.stock)));
+  const piecesPerCarton = Math.max(1, Math.floor(number(product?.piecesPerCarton)) || 1);
+  const itemsPerPiece = Math.max(1, Math.floor(number(product?.itemsPerPiece)) || 1);
+  const itemsPerCarton = piecesPerCarton * itemsPerPiece;
+  const cartons = Math.floor(stock / itemsPerCarton);
+  const afterCartons = stock % itemsPerCarton;
+  const pieces = Math.floor(afterCartons / itemsPerPiece);
+  const looseItems = afterCartons % itemsPerPiece;
+  const pieceText = `${quantity(pieces)} piece${pieces === 1 ? "" : "s"} left`;
+  return {
+    cartons,
+    pieces,
+    looseItems,
+    primary: `${quantity(cartons)} carton${cartons === 1 ? "" : "s"}`,
+    secondary: looseItems ? `${pieceText} · ${quantity(looseItems)} item${looseItems === 1 ? "" : "s"}` : pieceText,
+    compact: `${quantity(cartons)} ctn · ${quantity(pieces)} pcs${looseItems ? ` · ${quantity(looseItems)} items` : ""}`,
+  };
+}
+
 function supplierName(product) {
   const value = String(product?.supplier || "").trim();
   return value && value.toLowerCase() !== "not assigned" ? value : "Unassigned supplier";
@@ -133,21 +153,23 @@ function ScopeStats({ products, activity }) {
     return result;
   }, { netSales: 0, unitsGiven: 0, stock: 0, damaged: 0 });
 
+  const singleProductStock = products.length === 1 ? stockBreakdown(products[0]) : null;
   return <div className="inventory-stat-grid">
     <div><span>Sales made</span><strong>{money.format(totals.netSales)}</strong></div>
     <div><span>Products given</span><strong>{quantity(totals.unitsGiven)}</strong></div>
-    <div><span>In stock</span><strong>{quantity(totals.stock)}</strong></div>
+    <div className={singleProductStock ? "inventory-stock-breakdown" : ""}><span>{singleProductStock ? "Stock on hand" : "Items in stock"}</span><strong>{singleProductStock ? singleProductStock.primary : quantity(totals.stock)}</strong>{singleProductStock ? <small>{singleProductStock.secondary}</small> : null}</div>
     <div><span>Damaged returns</span><strong>{quantity(totals.damaged)}</strong></div>
   </div>;
 }
 
 function ProductNode({ product, activity, selected, onSelect, onSell, onRestock, canManage }) {
   const lowStock = number(product.stock) <= number(product.reorder);
+  const stock = stockBreakdown(product);
   return <article className={`tree-product ${selected ? "selected" : ""}`}>
     <button className="tree-product-main" type="button" onClick={() => onSelect(product)} aria-current={selected ? "page" : undefined}>
       <span className="tree-product-mark">{product.name.slice(0, 1).toUpperCase()}</span>
       <span className="tree-product-copy"><strong>{product.name}</strong><small>{supplierName(product)} · {lowStock ? "Needs replenishment" : "Available to sell"}</small></span>
-      <span className="tree-stock"><small>Stock</small><strong>{quantity(product.stock)}</strong></span>
+      <span className="tree-stock"><strong>{stock.primary}</strong><small>{stock.secondary}</small></span>
     </button>
     <div className="tree-product-actions">
       <Button appearance="primary" size="small" onClick={() => onSell(product)}>Sell</Button>
@@ -158,7 +180,6 @@ function ProductNode({ product, activity, selected, onSelect, onSell, onRestock,
 }
 
 function SupplierNode({ supplier, products, activity, expanded, selectedSupplier, selectedProductId, onToggle, onSelectSupplier, onSelectProduct, onSell, onRestock, canManage }) {
-  const supplierStock = products.reduce((sum, product) => sum + number(product.stock), 0);
   const supplierSales = products.reduce((sum, product) => {
     const metrics = activity.get(product.id);
     return sum + (metrics?.grossSales || 0) - (metrics?.refundedAmount || 0) - (metrics?.damagedAmount || 0);
@@ -170,7 +191,7 @@ function SupplierNode({ supplier, products, activity, expanded, selectedSupplier
         <span className="supplier-node-icon"><Building24Regular /></span>
         <span><strong>{supplier}</strong><small>{products.length} product{products.length === 1 ? "" : "s"} in this supplier</small></span>
       </button>
-      <span className="supplier-node-stock"><small>Stock</small><strong>{quantity(supplierStock)}</strong></span>
+      <span className="supplier-node-stock"><small>Products</small><strong>{quantity(products.length)}</strong></span>
     </div>
     {expanded ? <div className="supplier-product-branch">
       {products.map((product) => <ProductNode key={product.id} product={product} activity={activity.get(product.id)} selected={selectedProductId === product.id} onSelect={onSelectProduct} onSell={onSell} onRestock={onRestock} canManage={canManage} />)}
@@ -259,7 +280,7 @@ function ActionDialog({ state, products, sales, events, onClose, onCommit }) {
         <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close" onClick={onClose} />}>{title}</DialogTitle>
         <DialogContent>
           <p className="inventory-dialog-copy">{helper}</p>
-          {!fixedProduct ? <><Field label="Find a product" required><Input aria-label="Find a product to sell" value={productQuery} onChange={(_, data) => setProductQuery(data.value)} placeholder="Type a product or supplier" autoFocus /></Field><div className="inventory-quick-product-list" aria-label="Matching products">{matchingProducts.length ? matchingProducts.map((product) => <button type="button" key={product.id} className={selectedProduct?.id === product.id ? "selected" : ""} onClick={() => { setProductId(product.id); setMessage(""); }}><span>{product.name.slice(0, 1).toUpperCase()}</span><div><strong>{product.name}</strong><small>{supplierName(product)} · {quantity(product.stock)} in stock</small></div></button>) : <p>No products match that search.</p>}</div>{selectedProduct ? <div className="inventory-dialog-product"><span>{selectedProduct.name.slice(0, 1).toUpperCase()}</span><div><strong>{selectedProduct.name}</strong><small>{supplierName(selectedProduct)}</small></div><strong>{quantity(selectedProduct.stock)} in stock</strong></div> : null}</> : <div className="inventory-dialog-product"><span>{selectedProduct.name.slice(0, 1).toUpperCase()}</span><div><strong>{selectedProduct.name}</strong><small>{supplierName(selectedProduct)}</small></div><strong>{quantity(selectedProduct.stock)} in stock</strong></div>}
+          {!fixedProduct ? <><Field label="Find a product" required><Input aria-label="Find a product to sell" value={productQuery} onChange={(_, data) => setProductQuery(data.value)} placeholder="Type a product or supplier" autoFocus /></Field><div className="inventory-quick-product-list" aria-label="Matching products">{matchingProducts.length ? matchingProducts.map((product) => <button type="button" key={product.id} className={selectedProduct?.id === product.id ? "selected" : ""} onClick={() => { setProductId(product.id); setMessage(""); }}><span>{product.name.slice(0, 1).toUpperCase()}</span><div><strong>{product.name}</strong><small>{supplierName(product)} · {stockBreakdown(product).compact}</small></div></button>) : <p>No products match that search.</p>}</div>{selectedProduct ? <div className="inventory-dialog-product"><span>{selectedProduct.name.slice(0, 1).toUpperCase()}</span><div><strong>{selectedProduct.name}</strong><small>{supplierName(selectedProduct)}</small></div><strong>{stockBreakdown(selectedProduct).compact}</strong></div> : null}</> : <div className="inventory-dialog-product"><span>{selectedProduct.name.slice(0, 1).toUpperCase()}</span><div><strong>{selectedProduct.name}</strong><small>{supplierName(selectedProduct)}</small></div><strong>{stockBreakdown(selectedProduct).compact}</strong></div>}
           {selectedProduct && isReturn ? <Field label="Original sale" required>
             <Dropdown value={sourceSale?.id || ""} selectedOptions={[sourceSale?.id || ""]} onOptionSelect={(_, data) => setSourceSaleId(data.optionValue)}>
               {returnSales.map((sale) => <Option key={sale.id} value={sale.id}>{sale.id} - {sale.customer || "Walk-in customer"}</Option>)}

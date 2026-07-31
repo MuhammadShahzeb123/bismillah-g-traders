@@ -302,6 +302,9 @@ function serializeSaleLine(item, product = item) {
     quantityInItems: pricing.quantityInItems,
     applyWholesaleRate: Boolean(item.applyWholesaleRate),
     applyHalfRetailRate: Boolean(item.applyHalfRetailRate),
+    customHalfRetailPiecePrice: item.applyHalfRetailRate && item.customHalfRetailPiecePrice !== undefined && item.customHalfRetailPiecePrice !== null
+      ? Number(item.customHalfRetailPiecePrice)
+      : null,
     pricingMode: pricing.pricingMode,
     wholesaleCartonPrice: pricing.wholesaleCartonPrice,
     retailCartonPrice: pricing.retailCartonPrice,
@@ -315,6 +318,22 @@ function serializeSaleLine(item, product = item) {
     unitPrice: pricing.unitPrice,
     lineTotal: pricing.lineTotal,
   };
+}
+
+function serializeTeamSaleRequestLine(item) {
+  const pricing = calculateSaleLine(item, item);
+  const requestedLine = {
+    productId: item.id,
+    cartonQuantity: pricing.cartons,
+    pieceQuantity: pricing.pieces,
+    itemQuantity: pricing.items,
+    applyWholesaleRate: Boolean(item.applyWholesaleRate),
+    applyHalfRetailRate: Boolean(item.applyHalfRetailRate),
+  };
+  if (requestedLine.applyHalfRetailRate && item.customHalfRetailPiecePrice !== undefined && item.customHalfRetailPiecePrice !== null) {
+    requestedLine.customHalfRetailPiecePrice = Number(item.customHalfRetailPiecePrice);
+  }
+  return requestedLine;
 }
 
 // Skips the placeholder values so a product without a SKU never shows a dangling separator.
@@ -2307,10 +2326,7 @@ function AccountantApp() {
       target_business_id: cloudBusinessId,
       target_customer: customer,
       target_payment_method: method.toLowerCase(),
-      target_items: cart.map((item) => {
-        const pricing = calculateSaleLine(item, item);
-        return { productId: item.id, cartonQuantity: pricing.cartons, pieceQuantity: pricing.pieces, itemQuantity: pricing.items, applyWholesaleRate: Boolean(item.applyWholesaleRate), applyHalfRetailRate: Boolean(item.applyHalfRetailRate) };
-      }),
+      target_items: cart.map(serializeTeamSaleRequestLine),
     });
     if (error || !data) {
       setNotice(error?.message || "The invoice could not be posted. Please try again.");
@@ -2404,10 +2420,7 @@ function AccountantApp() {
         target_invoice_id: rawInvoice.id,
         target_customer: customer,
         target_payment_method: method.toLowerCase(),
-        target_items: cart.map((item) => {
-          const pricing = calculateSaleLine(item, item);
-          return { productId: item.id, cartonQuantity: pricing.cartons, pieceQuantity: pricing.pieces, itemQuantity: pricing.items, applyWholesaleRate: Boolean(item.applyWholesaleRate), applyHalfRetailRate: Boolean(item.applyHalfRetailRate) };
-        }),
+        target_items: cart.map(serializeTeamSaleRequestLine),
       });
       if (error) {
         setNotice(error?.message || "The invoice could not be updated. Please try again.");

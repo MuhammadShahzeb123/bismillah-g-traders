@@ -491,16 +491,25 @@ button { cursor: pointer; }
 .sale-price-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 2px 2px; }
 .sale-price-choice-head > span { color: var(--ink); font-size: 12px; font-weight: 700; }
 .sale-price-choice-head .fui-Text { color: var(--muted); font-size: 11px; }
-.sale-rate-option { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 44px; padding: 7px 9px; border: 1px solid transparent; border-radius: 8px; background: var(--raised); cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .18s ease; }
+.sale-rate-option { min-height: 44px; padding: 7px 9px; border: 1px solid transparent; border-radius: 8px; background: var(--raised); transition: border-color .18s ease, background .18s ease, transform .18s ease; }
+.sale-rate-option-control { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%; cursor: pointer; }
 .sale-rate-option:hover { border-color: var(--line); }
 .sale-rate-option:active { transform: translateY(1px); }
 .sale-rate-option.active { border-color: var(--teal); background: var(--teal-soft); }
-.sale-rate-option:has(input:disabled) { cursor: not-allowed; opacity: .56; }
+.sale-rate-option:has(.sale-rate-option-control > input:disabled) { opacity: .56; }
+.sale-rate-option:has(.sale-rate-option-control > input:disabled) .sale-rate-option-control { cursor: not-allowed; }
 .sale-rate-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--teal); }
-.sale-rate-option > span { display: grid; gap: 1px; min-width: 0; }
+.sale-rate-option-control > span { display: grid; gap: 1px; min-width: 0; }
 .sale-rate-option strong { color: var(--ink); font-size: 12px; }
 .sale-rate-option small { color: var(--muted); font-size: 10px; }
-.sale-rate-option .fui-Text { color: var(--teal-deep); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.sale-rate-option-control > .fui-Text { color: var(--teal-deep); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.half-retail-editor { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; margin: 9px 0 1px 27px; padding-top: 9px; border-top: 1px solid rgba(16, 124, 107, .18); }
+.half-retail-editor .fui-Field__label { color: var(--muted); font-size: 10px; }
+.half-retail-editor .fui-Input { width: min(230px, 100%); background: var(--raised); }
+.half-retail-editor .fui-Input input { font-variant-numeric: tabular-nums; }
+.half-retail-editor-summary { display: grid; justify-items: end; gap: 2px; padding-top: 18px; }
+.half-retail-editor-summary .fui-Text { color: var(--muted); font-size: 10px; white-space: nowrap; }
+.half-retail-editor-summary .fui-Button { min-width: 0; min-height: 26px; padding-inline: 6px; color: var(--teal-deep); font-size: 10px; }
 .sale-price-help { color: var(--muted); font-size: 10px; line-height: 1.45; }
 
 /* Stock entry intentionally keeps supplier, product, and quantity decisions in
@@ -913,6 +922,9 @@ button { cursor: pointer; }
   .sale-product-list { max-height: none; }
   .sale-qty-row { gap: 8px; }
   .sale-quantity-field .fui-Input { min-height: 42px; }
+  .half-retail-editor { grid-template-columns: minmax(0, 1fr); }
+  .half-retail-editor .fui-Input { width: 100%; }
+  .half-retail-editor-summary { display: flex; align-items: center; justify-content: space-between; padding-top: 0; }
   .stock-receipt-line { grid-template-columns: minmax(0, 1fr) auto; width: 100%; padding: 14px; }
   .stock-supplier-list { max-height: none; }
   .stock-product-list { max-height: none; }

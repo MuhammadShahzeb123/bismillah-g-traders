@@ -19,10 +19,12 @@ import { Add24Regular, ArrowLeft24Regular, Box24Regular, Building24Regular, Dism
 import {
   calculateSaleLine,
   createSaleLine,
+  halfRetailPiecePriceRange,
   itemQuantityForLine,
   itemsPerSaleUnit,
   lineQuantities,
   productPackFormula,
+  validCustomHalfRetailPiecePrice,
 } from "@/app/lib/sale-pricing";
 
 const currency = new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR", maximumFractionDigits: 0 });
@@ -131,13 +133,20 @@ function QuantityInput({ label, value, onChange, productName, max }) {
   return <Field className="sale-quantity-field" label={label} hint={`Up to ${max}`}><Input aria-label={`${label} for ${productName}`} type="number" inputMode="numeric" min="0" max={max} step="1" value={String(value)} onChange={(_, data) => onChange(data.value)} /></Field>;
 }
 
-function SaleLine({ line, product, stockLimit, onQuantityChange, onHalfRetailChange, onWholesaleChange, onRemove }) {
+function SaleLine({ line, product, stockLimit, onQuantityChange, onHalfRetailChange, onHalfRetailPriceChange, onWholesaleChange, onRemove }) {
   const pricing = calculateSaleLine(product, line);
   const quantities = lineQuantities(line);
   const cartonMax = maxQuantityForField(product, quantities, "cartonQuantity", stockLimit);
   const pieceMax = maxQuantityForField(product, quantities, "pieceQuantity", stockLimit);
   const itemMax = maxQuantityForField(product, quantities, "itemQuantity", stockLimit);
   const hasLooseQuantity = quantities.pieces > 0 || quantities.items > 0;
+  const halfRetailSelected = Boolean(line.applyHalfRetailRate) && hasLooseQuantity;
+  const halfRetailRange = halfRetailPiecePriceRange(product);
+  const customHalfRetailValue = line.customHalfRetailPiecePrice;
+  const customHalfRetailIsValid = validCustomHalfRetailPiecePrice(product, customHalfRetailValue);
+  const halfRetailInputValue = customHalfRetailValue === undefined || customHalfRetailValue === null
+    ? String(halfRetailRange.suggested)
+    : String(customHalfRetailValue);
   return <div className="sale-line">
     <div className="sale-line-head">
       <div className="sale-line-info">
@@ -160,16 +169,42 @@ function SaleLine({ line, product, stockLimit, onQuantityChange, onHalfRetailCha
         <span>Piece and item price</span>
         <Text>Retail: {money(pricing.retailPiecePrice)}/piece · {money(pricing.retailItemPrice)}/item</Text>
       </div>
-      <label className={line.applyHalfRetailRate && hasLooseQuantity ? "sale-rate-option active" : "sale-rate-option"}>
-        <input type="checkbox" checked={Boolean(line.applyHalfRetailRate) && hasLooseQuantity} disabled={!hasLooseQuantity} onChange={(event) => onHalfRetailChange(event.target.checked)} />
-        <span><strong>Half-retail</strong><small>Midpoint, rounded down</small></span>
-        <Text>{money(pricing.halfRetailPiecePrice)}/piece · {money(pricing.halfRetailItemPrice)}/item</Text>
-      </label>
-      <label className={line.applyWholesaleRate && hasLooseQuantity ? "sale-rate-option active" : "sale-rate-option"}>
-        <input type="checkbox" checked={Boolean(line.applyWholesaleRate) && hasLooseQuantity} disabled={!hasLooseQuantity} onChange={(event) => onWholesaleChange(event.target.checked)} />
-        <span><strong>Wholesale</strong><small>Same rate as a full carton</small></span>
-        <Text>{money(pricing.wholesalePiecePrice)}/piece · {money(pricing.wholesaleItemPrice)}/item</Text>
-      </label>
+      <div className={halfRetailSelected ? "sale-rate-option active editable" : "sale-rate-option editable"}>
+        <label className="sale-rate-option-control">
+          <input type="checkbox" checked={halfRetailSelected} disabled={!hasLooseQuantity} onChange={(event) => onHalfRetailChange(event.target.checked)} />
+          <span><strong>Half-retail</strong><small>Suggested midpoint, or set your own rate</small></span>
+          <Text>{money(pricing.halfRetailPiecePrice)}/piece · {money(pricing.halfRetailItemPrice)}/item</Text>
+        </label>
+        {halfRetailSelected ? <div className="half-retail-editor">
+          <Field
+            label="Half-retail price per piece"
+            validationState={customHalfRetailIsValid ? "none" : "error"}
+            validationMessage={customHalfRetailIsValid ? undefined : `Enter a whole-rupee price from ${money(halfRetailRange.min)} to ${money(halfRetailRange.max)}.`}
+          >
+            <Input
+              aria-label={`Custom half-retail piece price for ${product.name}`}
+              type="number"
+              inputMode="numeric"
+              min={halfRetailRange.min}
+              max={halfRetailRange.max}
+              step="1"
+              value={halfRetailInputValue}
+              onChange={(_, data) => onHalfRetailPriceChange(data.value)}
+            />
+          </Field>
+          <div className="half-retail-editor-summary">
+            <Text>Midpoint: {money(halfRetailRange.suggested)}</Text>
+            <Button appearance="subtle" size="small" disabled={customHalfRetailValue === undefined || customHalfRetailValue === null} onClick={() => onHalfRetailPriceChange(null)}>Use midpoint</Button>
+          </div>
+        </div> : null}
+      </div>
+      <div className={line.applyWholesaleRate && hasLooseQuantity ? "sale-rate-option active" : "sale-rate-option"}>
+        <label className="sale-rate-option-control">
+          <input type="checkbox" checked={Boolean(line.applyWholesaleRate) && hasLooseQuantity} disabled={!hasLooseQuantity} onChange={(event) => onWholesaleChange(event.target.checked)} />
+          <span><strong>Wholesale</strong><small>Same rate as a full carton</small></span>
+          <Text>{money(pricing.wholesalePiecePrice)}/piece · {money(pricing.wholesaleItemPrice)}/item</Text>
+        </label>
+      </div>
       <Text className="sale-price-help">These choices apply to pieces and items. Cartons always use the wholesale carton price.</Text>
     </div>
   </div>;
@@ -250,7 +285,8 @@ function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSe
   const cartIsValid = cart.length > 0 && cart.every((line) => {
     const product = products.find((item) => item.id === line.id) || line;
     const quantity = itemQuantityForLine(line, product);
-    return quantity > 0 && quantity <= stockLimit(product);
+    const customHalfRetailIsValid = !line.applyHalfRetailRate || validCustomHalfRetailPiecePrice(product, line.customHalfRetailPiecePrice);
+    return quantity > 0 && quantity <= stockLimit(product) && customHalfRetailIsValid;
   });
 
   const updateLine = (id, update) => setCart((current) => current.map((line) => {
@@ -282,7 +318,7 @@ function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSe
     }
   };
 
-  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className={page ? "transaction-dialog route-form-dialog" : "transaction-dialog"}><DialogBody><EntryDialogTitle page={page} title={title} onClose={() => onOpenChange(false)} /><DialogContent><div className="pos-layout sale-pos-layout"><ProductSelectionPanel open={open} products={products} defaultProduct={defaultProduct} onAdd={addProduct} onAddProduct={onAddProduct} /><div className="cart-panel"><div className="dialog-intro"><Text>Invoice summary</Text><span>{cart.length ? `${cart.length} product${cart.length === 1 ? "" : "s"} selected` : "No products selected"}</span></div><div className="cart-lines">{cart.length ? cart.map((line) => { const product = products.find((item) => item.id === line.id) || line; return <SaleLine key={line.id} line={line} product={product} stockLimit={stockLimit(product)} onQuantityChange={(field, value) => updateLine(line.id, { quantityField: field, value })} onHalfRetailChange={(applyHalfRetailRate) => updateLine(line.id, { applyHalfRetailRate, ...(applyHalfRetailRate ? { applyWholesaleRate: false } : {}) })} onWholesaleChange={(applyWholesaleRate) => updateLine(line.id, { applyWholesaleRate, ...(applyWholesaleRate ? { applyHalfRetailRate: false } : {}) })} onRemove={() => setCart((current) => current.filter((item) => item.id !== line.id))} />; }) : <div className="transaction-empty-state compact"><Box24Regular /><strong>Invoice is empty</strong><Text>Select a supplier, then add products to begin.</Text></div>}</div><div className="invoice-fields"><CustomerPicker contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} disabled={lockSeller} /><Field label="Sold by" required><Input value={seller} maxLength={100} disabled={lockSeller} onChange={(_, data) => setSeller(data.value)} /></Field><Field label="Payment"><Dropdown value={paymentLabel(method)} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}>{paymentOptions.map(([value, label]) => <Option key={value} value={value}>{label}</Option>)}</Dropdown></Field></div>{creditNeedsCustomer ? <Text className="form-guidance-error" role="status">Choose or enter a named customer before using pay later.</Text> : null}<div className="cart-total"><span>Invoice total</span><strong>{money(total)}</strong></div></div></div></DialogContent><DialogActions><Button appearance="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!cartIsValid || creditNeedsCustomer || !seller.trim() || submitting} onClick={complete}>{submitting ? "Saving invoice" : submitLabel}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className={page ? "transaction-dialog route-form-dialog" : "transaction-dialog"}><DialogBody><EntryDialogTitle page={page} title={title} onClose={() => onOpenChange(false)} /><DialogContent><div className="pos-layout sale-pos-layout"><ProductSelectionPanel open={open} products={products} defaultProduct={defaultProduct} onAdd={addProduct} onAddProduct={onAddProduct} /><div className="cart-panel"><div className="dialog-intro"><Text>Invoice summary</Text><span>{cart.length ? `${cart.length} product${cart.length === 1 ? "" : "s"} selected` : "No products selected"}</span></div><div className="cart-lines">{cart.length ? cart.map((line) => { const product = products.find((item) => item.id === line.id) || line; return <SaleLine key={line.id} line={line} product={product} stockLimit={stockLimit(product)} onQuantityChange={(field, value) => updateLine(line.id, { quantityField: field, value })} onHalfRetailChange={(applyHalfRetailRate) => updateLine(line.id, { applyHalfRetailRate, ...(applyHalfRetailRate ? { applyWholesaleRate: false } : {}) })} onHalfRetailPriceChange={(customHalfRetailPiecePrice) => updateLine(line.id, { customHalfRetailPiecePrice })} onWholesaleChange={(applyWholesaleRate) => updateLine(line.id, { applyWholesaleRate, ...(applyWholesaleRate ? { applyHalfRetailRate: false } : {}) })} onRemove={() => setCart((current) => current.filter((item) => item.id !== line.id))} />; }) : <div className="transaction-empty-state compact"><Box24Regular /><strong>Invoice is empty</strong><Text>Select a supplier, then add products to begin.</Text></div>}</div><div className="invoice-fields"><CustomerPicker contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} disabled={lockSeller} /><Field label="Sold by" required><Input value={seller} maxLength={100} disabled={lockSeller} onChange={(_, data) => setSeller(data.value)} /></Field><Field label="Payment"><Dropdown value={paymentLabel(method)} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}>{paymentOptions.map(([value, label]) => <Option key={value} value={value}>{label}</Option>)}</Dropdown></Field></div>{creditNeedsCustomer ? <Text className="form-guidance-error" role="status">Choose or enter a named customer before using pay later.</Text> : null}<div className="cart-total"><span>Invoice total</span><strong>{money(total)}</strong></div></div></div></DialogContent><DialogActions><Button appearance="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!cartIsValid || creditNeedsCustomer || !seller.trim() || submitting} onClick={complete}>{submitting ? "Saving invoice" : submitLabel}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
 }
 
 export function EnhancedSaleDialog(props) {

@@ -86,6 +86,23 @@ export function halfRetailPiecePrice(product) {
   return Math.floor((wholesalePiecePrice + retailPiecePrice) / 2);
 }
 
+export function halfRetailPiecePriceRange(product) {
+  const { wholesalePiecePrice, retailPiecePrice } = productSalePrices(product);
+  return {
+    min: Math.min(wholesalePiecePrice, retailPiecePrice),
+    max: Math.max(wholesalePiecePrice, retailPiecePrice),
+    suggested: halfRetailPiecePrice(product),
+  };
+}
+
+export function validCustomHalfRetailPiecePrice(product, value) {
+  if (value === undefined || value === null) return true;
+  if (String(value).trim() === "") return false;
+  const price = Number(value);
+  const { min, max } = halfRetailPiecePriceRange(product);
+  return Number.isInteger(price) && price >= min && price <= max;
+}
+
 export function lineQuantities(line) {
   if (hasStructuredQuantities(line)) {
     return {
@@ -153,7 +170,12 @@ export function calculateSaleLine(product, line) {
     retailPiecePrice,
     retailItemPrice,
   } = productSalePrices(product);
-  const halfRetailPrice = halfRetailPiecePrice(product);
+  const suggestedHalfRetailPiecePrice = halfRetailPiecePrice(product);
+  const halfRetailPrice = validCustomHalfRetailPiecePrice(product, line?.customHalfRetailPiecePrice)
+    && line?.customHalfRetailPiecePrice !== undefined
+    && line?.customHalfRetailPiecePrice !== null
+    ? Number(line.customHalfRetailPiecePrice)
+    : suggestedHalfRetailPiecePrice;
   const halfRetailItemPrice = roundUpPrice(halfRetailPrice / itemsPerPiece);
   const applyWholesaleRate = Boolean(line?.applyWholesaleRate);
   const applyHalfRetailRate = !applyWholesaleRate && Boolean(line?.applyHalfRetailRate);
@@ -196,6 +218,7 @@ export function calculateSaleLine(product, line) {
     retailCartonPrice,
     wholesalePiecePrice,
     wholesaleItemPrice,
+    suggestedHalfRetailPiecePrice,
     halfRetailPiecePrice: halfRetailPrice,
     halfRetailItemPrice,
     retailPiecePrice,

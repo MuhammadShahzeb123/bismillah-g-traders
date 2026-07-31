@@ -23,11 +23,13 @@ import {
   ChartMultiple24Regular,
   ChevronDown16Regular,
   Dismiss24Regular,
+  DocumentText24Regular,
   Edit20Regular,
   Home24Regular,
   PersonAdd24Regular,
   Receipt24Regular,
   Search20Regular,
+  Settings24Regular,
   Warning24Regular,
 } from "@fluentui/react-icons";
 
@@ -63,6 +65,27 @@ function stockBreakdown(product) {
     primary: `${quantity(cartons)} carton${cartons === 1 ? "" : "s"}`,
     secondary: looseItems ? `${pieceText} · ${quantity(looseItems)} item${looseItems === 1 ? "" : "s"}` : pieceText,
     compact: `${quantity(cartons)} ctn · ${quantity(pieces)} pcs${looseItems ? ` · ${quantity(looseItems)} items` : ""}`,
+  };
+}
+
+function packedBreakdown(products, valueForProduct) {
+  return products.reduce((total, product) => {
+    const breakdown = stockBreakdown({ ...product, stock: valueForProduct(product) });
+    total.cartons += breakdown.cartons;
+    total.pieces += breakdown.pieces;
+    total.looseItems += breakdown.looseItems;
+    return total;
+  }, { cartons: 0, pieces: 0, looseItems: 0 });
+}
+
+function packedLabels(breakdown) {
+  const cartons = Math.max(0, Math.floor(number(breakdown?.cartons)));
+  const pieces = Math.max(0, Math.floor(number(breakdown?.pieces)));
+  const looseItems = Math.max(0, Math.floor(number(breakdown?.looseItems)));
+  const piecesLabel = `${quantity(pieces)} piece${pieces === 1 ? "" : "s"}`;
+  return {
+    primary: `${quantity(cartons)} carton${cartons === 1 ? "" : "s"}`,
+    secondary: looseItems ? `${piecesLabel} · ${quantity(looseItems)} loose item${looseItems === 1 ? "" : "s"}` : piecesLabel,
   };
 }
 
@@ -144,7 +167,12 @@ function productActivity(products, sales, events) {
   return byProduct;
 }
 
-function ScopeStats({ products, activity }) {
+function PackedMetric({ label, value }) {
+  const display = packedLabels(value);
+  return <div className="inventory-stock-breakdown"><span>{label}</span><strong>{display.primary}</strong><small>{display.secondary}</small></div>;
+}
+
+function ScopeStats({ products, activity, mode }) {
   const totals = products.reduce((result, product) => {
     const metrics = activity.get(product.id);
     result.netSales += (metrics?.grossSales || 0) - (metrics?.refundedAmount || 0) - (metrics?.damagedAmount || 0);
@@ -154,12 +182,23 @@ function ScopeStats({ products, activity }) {
     return result;
   }, { netSales: 0, unitsGiven: 0, stock: 0, damaged: 0 });
 
-  const singleProductStock = products.length === 1 ? stockBreakdown(products[0]) : null;
+  const stockPacked = packedBreakdown(products, (product) => product.stock);
+  const givenPacked = packedBreakdown(products, (product) => activity.get(product.id)?.unitsGiven || 0);
+  const damagedPacked = packedBreakdown(products, (product) => product.damagedStock || 0);
+  const lowStock = products.filter((product) => number(product.stock) <= number(product.reorder)).length;
+
+  if (mode === "inventory") return <div className="inventory-stat-grid">
+    <PackedMetric label="Stock left" value={stockPacked} />
+    <div><span>Products</span><strong>{quantity(products.length)}</strong><small>In this selection</small></div>
+    <div><span>Low stock</span><strong>{quantity(lowStock)}</strong><small>{lowStock === 1 ? "Product needs" : "Products need"} attention</small></div>
+    <PackedMetric label="Damaged stock" value={damagedPacked} />
+  </div>;
+
   return <div className="inventory-stat-grid">
     <div><span>Sales made</span><strong>{money.format(totals.netSales)}</strong></div>
-    <div><span>Products given</span><strong>{quantity(totals.unitsGiven)}</strong></div>
-    <div className={singleProductStock ? "inventory-stock-breakdown" : ""}><span>{singleProductStock ? "Stock on hand" : "Items in stock"}</span><strong>{singleProductStock ? singleProductStock.primary : quantity(totals.stock)}</strong>{singleProductStock ? <small>{singleProductStock.secondary}</small> : null}</div>
-    <div><span>Damaged returns</span><strong>{quantity(totals.damaged)}</strong></div>
+    <PackedMetric label="Products given" value={givenPacked} />
+    <PackedMetric label="Stock left" value={stockPacked} />
+    <PackedMetric label="Damaged returns" value={damagedPacked} />
   </div>;
 }
 
@@ -185,6 +224,7 @@ function SupplierNode({ supplier, products, activity, expanded, selectedSupplier
     const metrics = activity.get(product.id);
     return sum + (metrics?.grossSales || 0) - (metrics?.refundedAmount || 0) - (metrics?.damagedAmount || 0);
   }, 0);
+  const supplierStock = packedLabels(packedBreakdown(products, (product) => product.stock));
   return <section className={`supplier-node ${selectedSupplier ? "selected" : ""}`}>
     <div className="supplier-node-head">
       <button className="supplier-node-toggle" type="button" onClick={() => onToggle(supplier)} aria-label={`${expanded ? "Collapse" : "Expand"} ${supplier}`} aria-expanded={expanded}><ChevronDown16Regular /></button>
@@ -192,7 +232,7 @@ function SupplierNode({ supplier, products, activity, expanded, selectedSupplier
         <span className="supplier-node-icon"><Building24Regular /></span>
         <span><strong>{supplier}</strong><small>{products.length} product{products.length === 1 ? "" : "s"} in this supplier</small></span>
       </button>
-      <span className="supplier-node-stock"><small>Products</small><strong>{quantity(products.length)}</strong></span>
+      <span className="supplier-node-stock"><small>Stock left</small><strong>{supplierStock.primary}</strong><small>{supplierStock.secondary}</small></span>
     </div>
     {expanded ? <div className="supplier-product-branch">
       {products.map((product) => <ProductNode key={product.id} product={product} activity={activity.get(product.id)} selected={selectedProductId === product.id} onSelect={onSelectProduct} onSell={onSell} onRestock={onRestock} canManage={canManage} />)}
@@ -208,13 +248,13 @@ function SupplierActivityList({ groups, activity, onSelectSupplier }) {
         const metrics = activity.get(product.id);
         return sum + (metrics?.grossSales || 0) - (metrics?.refundedAmount || 0) - (metrics?.damagedAmount || 0);
       }, 0);
-      const unitsGiven = products.reduce((sum, product) => sum + (activity.get(product.id)?.unitsGiven || 0), 0);
-      const stock = products.reduce((sum, product) => sum + number(product.stock), 0);
+      const given = packedLabels(packedBreakdown(products, (product) => activity.get(product.id)?.unitsGiven || 0));
+      const stock = packedLabels(packedBreakdown(products, (product) => product.stock));
       return <button type="button" key={supplier} className="supplier-activity-row" onClick={() => onSelectSupplier(supplier)}>
         <span className="supplier-activity-name"><Building24Regular /><strong>{supplier}</strong></span>
         <span><small>Sales</small><strong>{money.format(netSales)}</strong></span>
-        <span><small>Given</small><strong>{quantity(unitsGiven)}</strong></span>
-        <span><small>Stock</small><strong>{quantity(stock)}</strong></span>
+        <span><small>Products given</small><strong>{given.primary}</strong><small>{given.secondary}</small></span>
+        <span><small>Stock left</small><strong>{stock.primary}</strong><small>{stock.secondary}</small></span>
       </button>;
     })}
   </section>;
@@ -367,6 +407,8 @@ export default function InventoryWorkspace({
   teamLoading = false,
   onInviteSalesperson,
   onRefreshSalespeople,
+  invoicePage,
+  settingsPage,
   canManage = true,
 }) {
   const [page, setPage] = useState("inventory");
@@ -429,6 +471,8 @@ export default function InventoryWorkspace({
   });
   const toggleAll = () => setExpanded((current) => visibleGroups.every((group) => current.has(group.supplier)) ? new Set([...current].filter((supplier) => !visibleGroups.some((group) => group.supplier === supplier))) : new Set([...current, ...visibleGroups.map((group) => group.supplier)]));
   const scopeLabel = selectedProduct ? "Product focus" : currentSupplier ? "Supplier focus" : page === "analytics" ? "Supplier analytics" : "Supplier inventory";
+  const treePage = page === "inventory" || page === "analytics";
+  const pageTitle = page === "inventory" ? "Inventory workspace" : page === "analytics" ? "Analytics workspace" : page === "invoices" ? "Sales invoices" : "Store settings";
 
   return <main className="inventory-workspace">
     <aside className="inventory-rail">
@@ -436,14 +480,16 @@ export default function InventoryWorkspace({
       <nav className="inventory-rail-nav" aria-label="Workspace navigation">
         <button type="button" className={page === "inventory" ? "active" : ""} onClick={() => setPage("inventory")}><Home24Regular /><span>Inventory</span></button>
         <button type="button" className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}><ChartMultiple24Regular /><span>Analytics</span></button>
+        <button type="button" className={page === "invoices" ? "active" : ""} onClick={() => setPage("invoices")}><DocumentText24Regular /><span>Invoices</span></button>
+        <button type="button" className={page === "settings" ? "active" : ""} onClick={() => setPage("settings")}><Settings24Regular /><span>Settings</span></button>
         {canManage ? <button type="button" onClick={() => setSalespeopleOpen(true)}><PersonAdd24Regular /><span>Salespeople</span></button> : null}
       </nav>
       <div className="inventory-rail-help"><Warning24Regular /><span>Tap a supplier, then a product, to drill into stock and activity.</span></div>
     </aside>
 
     <section className="inventory-main">
-      <header className="inventory-topbar"><div><small>{business}</small><strong>{page === "inventory" ? "Inventory workspace" : "Analytics workspace"}</strong></div><div className="inventory-top-actions"><Button appearance="primary" icon={<Add24Regular />} onClick={() => setEntryOpen(true)}>New entry</Button></div></header>
-      <div className="inventory-page">
+      <header className="inventory-topbar"><div><small>{business}</small><strong>{pageTitle}</strong></div>{treePage ? <div className="inventory-top-actions"><Button appearance="primary" icon={<Add24Regular />} onClick={() => setEntryOpen(true)}>New entry</Button></div> : null}</header>
+      {treePage ? <div className="inventory-page">
         <section className="inventory-heading">
           <div className="inventory-heading-copy">
             <span>{scopeLabel}</span>
@@ -458,7 +504,7 @@ export default function InventoryWorkspace({
 
         <section className="inventory-overview-panel">
           <div className="inventory-overview-head"><div><span>{page === "inventory" ? "Selected stock" : "Selected analytics"}</span><strong>{scopeTitle}</strong></div>{selectedProduct && canManage ? <Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditProduct(selectedProduct)}>Edit product</Button> : null}</div>
-          <ScopeStats products={scopedProducts} activity={activity} />
+          <ScopeStats products={scopedProducts} activity={activity} mode={page} />
           {selectedProduct ? <div className="inventory-product-actions">
             <Button appearance="primary" icon={<Receipt24Regular />} onClick={onOpenSale}>Sell product</Button>
             {canManage ? <Button appearance="secondary" icon={<Cart24Regular />} onClick={() => onReceiveStock(selectedProduct)}>Restock</Button> : null}
@@ -467,6 +513,11 @@ export default function InventoryWorkspace({
           </div> : null}
         </section>
 
+        {page === "analytics" && !selectedProduct ? <section className="supplier-activity-panel analytics-supplier-panel">
+          <div className="supplier-activity-heading"><div><span>Supplier comparison</span><h2>Sales, products given, and stock left</h2></div><ChartMultiple24Regular /></div>
+          {groups.length ? <SupplierActivityList groups={groups} activity={activity} onSelectSupplier={selectSupplier} /> : null}
+        </section> : null}
+
         <section className={page === "inventory" ? "inventory-tree-panel" : "inventory-tree-panel analytics-tree-panel"}>
           <div className="inventory-tree-head"><div><span>{page === "inventory" ? "Supplier tree" : "Analytics tree"}</span><strong>{visibleGroups.length ? `${visibleGroups.length} supplier${visibleGroups.length === 1 ? "" : "s"}` : "No suppliers"}</strong></div><div className="inventory-tree-tools"><div className="inventory-tree-search"><Search20Regular /><Input aria-label="Search suppliers or products" value={treeQuery} onChange={(_, data) => setTreeQuery(data.value)} placeholder="Search supplier or product" /></div>{treeQuery ? <Button appearance="subtle" size="small" onClick={() => setTreeQuery("")}>Clear</Button> : null}</div></div>
           {visibleGroups.length ? <div className="supplier-tree">
@@ -474,16 +525,18 @@ export default function InventoryWorkspace({
           </div> : <div className="inventory-empty"><Search20Regular /><strong>{groups.length ? "No matching supplier or product" : "No products yet"}</strong><span>{groups.length ? "Try another search, or clear this search to see every supplier." : "Add a product, assign a supplier, and this tree will be ready to use."}</span>{groups.length ? <Button appearance="secondary" onClick={() => setTreeQuery("")}>Clear search</Button> : canManage ? <Button appearance="primary" onClick={onAddProduct}>Add product</Button> : null}</div>}
         </section>
 
-        {!selectedProduct ? <section className="supplier-activity-panel">
-          <div className="supplier-activity-heading"><div><span>{page === "inventory" ? "Supplier activity" : "Supplier comparison"}</span><h2>Every supplier at a glance</h2></div><ChartMultiple24Regular /></div>
+        {page === "inventory" && !selectedProduct ? <section className="supplier-activity-panel">
+          <div className="supplier-activity-heading"><div><span>Supplier activity</span><h2>Every supplier at a glance</h2></div><ChartMultiple24Regular /></div>
           {groups.length ? <SupplierActivityList groups={groups} activity={activity} onSelectSupplier={selectSupplier} /> : null}
         </section> : null}
-      </div>
+      </div> : <div className="inventory-page inventory-secondary-page">{page === "invoices" ? invoicePage : settingsPage}</div>}
     </section>
 
     <nav className="inventory-mobile-nav" aria-label="Mobile workspace navigation">
       <button type="button" className={page === "inventory" ? "active" : ""} onClick={() => setPage("inventory")}><Home24Regular /><span>Inventory</span></button>
       <button type="button" className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}><ChartMultiple24Regular /><span>Analytics</span></button>
+      <button type="button" className={page === "invoices" ? "active" : ""} onClick={() => setPage("invoices")}><DocumentText24Regular /><span>Invoices</span></button>
+      <button type="button" className={page === "settings" ? "active" : ""} onClick={() => setPage("settings")}><Settings24Regular /><span>Settings</span></button>
       <button type="button" className="inventory-mobile-sell" onClick={() => setEntryOpen(true)}><Add24Regular /><span>New entry</span></button>
     </nav>
 

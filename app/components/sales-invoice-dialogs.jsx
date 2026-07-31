@@ -45,6 +45,20 @@ function cleanSupplier(value) {
   return value && value !== "Not assigned" ? value : "Unassigned";
 }
 
+function productStockLabels(product) {
+  const stock = Math.max(0, Math.floor(Number(product?.stock) || 0));
+  const cartonSize = Math.max(1, itemsPerSaleUnit(product, "carton"));
+  const pieceSize = Math.max(1, itemsPerSaleUnit(product, "piece"));
+  const cartons = Math.floor(stock / cartonSize);
+  const afterCartons = stock % cartonSize;
+  const pieces = Math.floor(afterCartons / pieceSize);
+  const looseItems = afterCartons % pieceSize;
+  return {
+    primary: `${cartons.toLocaleString("en-PK")} carton${cartons === 1 ? "" : "s"}`,
+    secondary: `${pieces.toLocaleString("en-PK")} piece${pieces === 1 ? "" : "s"}${looseItems ? ` · ${looseItems.toLocaleString("en-PK")} loose item${looseItems === 1 ? "" : "s"}` : ""}`,
+  };
+}
+
 function EntryDialogTitle({ page, title, onClose }) {
   return <DialogTitle action={page ? <Button appearance="subtle" icon={<ArrowLeft24Regular />} aria-label="Back to sales" onClick={onClose} /> : <Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Close sale" onClick={onClose} />}>{title}</DialogTitle>;
 }
@@ -91,7 +105,7 @@ function ProductSelectionPanel({ open, products, onAdd, onAddProduct }) {
     <div className="sale-search-field"><Search20Regular /><Input aria-label="Search products" placeholder="Search this supplier's products" value={query} onChange={(_, data) => setQuery(data.value)} /></div>
     <div className="selected-supplier"><Building24Regular /><span>Adding products from <strong>{selectedSupplier}</strong></span><button type="button" onClick={() => { setSelectedSupplier(""); setQuery(""); }} aria-label="Choose another supplier">Change supplier</button></div>
     {normalizedQuery && supplierResults.length ? <div className="search-result-group" aria-label="Supplier results"><Text className="search-result-heading">Suppliers matching “{query.trim()}”</Text><div className="search-result-list">{supplierResults.map((supplier) => <button type="button" className="supplier-search-result" key={supplier} onClick={() => setSelectedSupplier(supplier)}><Building24Regular /><span><b>Select supplier</b>{supplier}</span></button>)}</div></div> : null}
-    <div className="search-result-group"><div className="picker-heading-row"><Text className="search-result-heading">{normalizedQuery ? "Matching products" : selectedSupplier ? `${selectedSupplier} products` : "Products"}</Text>{matchingProducts.length > productResults.length ? <Text className="picker-result-count">Showing {productResults.length} of {matchingProducts.length}. Keep typing to narrow it down.</Text> : !normalizedQuery && matchingProducts.length > 0 ? <Text className="picker-result-count">Showing the first {productResults.length}. Search to find a specific product.</Text> : null}</div><div className="pos-product-list sale-product-list">{productResults.length ? productResults.map((product) => <button type="button" className="pos-product" onClick={() => onAdd(product)} key={product.id} disabled={!product.stock}><span>{product.name.slice(0, 1)}</span><div><strong>{product.name}</strong><small><b>Product</b> / {cleanSupplier(product.supplier)}</small><small>{product.stock ? "Packaged stock available" : "Out of stock"}</small></div><b>{money(product.piecePrice ?? product.itemPrice)}<small>per piece</small></b></button>) : products.length ? <div className="transaction-empty-state compact"><Search20Regular /><strong>No matching products</strong><Text>Try another product or supplier name.</Text></div> : <StockEmptyState onAddProduct={onAddProduct} />}</div></div>
+    <div className="search-result-group"><div className="picker-heading-row"><Text className="search-result-heading">{normalizedQuery ? "Matching products" : selectedSupplier ? `${selectedSupplier} products` : "Products"}</Text>{matchingProducts.length > productResults.length ? <Text className="picker-result-count">Showing {productResults.length} of {matchingProducts.length}. Keep typing to narrow it down.</Text> : !normalizedQuery && matchingProducts.length > 0 ? <Text className="picker-result-count">Showing the first {productResults.length}. Search to find a specific product.</Text> : null}</div><div className="pos-product-list sale-product-list">{productResults.length ? productResults.map((product) => { const stock = productStockLabels(product); return <button type="button" className="pos-product" onClick={() => onAdd(product)} key={product.id} disabled={!product.stock}><span>{product.name.slice(0, 1)}</span><div><strong>{product.name}</strong><small><b>Product</b> / {cleanSupplier(product.supplier)}</small><small>{product.stock ? "Stock available" : "Out of stock"}</small></div><b>{stock.primary}<small>{stock.secondary} left</small></b></button>; }) : products.length ? <div className="transaction-empty-state compact"><Search20Regular /><strong>No matching products</strong><Text>Try another product or supplier name.</Text></div> : <StockEmptyState onAddProduct={onAddProduct} />}</div></div>
   </div>;
 }
 

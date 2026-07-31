@@ -2474,6 +2474,11 @@ function AccountantApp() {
 
   const workspaceCanManage = isManagerRole(memberRole);
   const workspaceSales = [...sales, ...teamInvoices.map(teamInvoiceToSale).filter((invoice) => !sales.some((sale) => sale.id === invoice.id))];
+  const openWorkspaceInvoice = (invoice) => setSelectedInvoice(invoice);
+  const closeWorkspaceInvoice = () => {
+    setSelectedInvoice(null);
+    if (readAppRoute().dialog === "invoice") closeActiveDialog();
+  };
   const recordWorkspaceTransaction = async (transaction) => {
     if (memberRole === "salesperson") {
       if (transaction.type !== "sale") {
@@ -2514,6 +2519,22 @@ function AccountantApp() {
       teamLoading={teamLoading}
       onInviteSalesperson={workspaceCanManage ? inviteSalesperson : undefined}
       onRefreshSalespeople={workspaceCanManage ? refreshSalesTeam : undefined}
+      invoicePage={<SalesView
+        sales={workspaceSales}
+        personal={salesperson}
+        onSell={openSaleDialog}
+        onOpenInvoice={openWorkspaceInvoice}
+        onEditSale={(sale) => handleEditSale(sale, sale.databaseId ? teamInvoices.find((invoice) => invoice.id === sale.databaseId) : null)}
+        onDeleteSale={(sale) => handleDeleteSale(sale, sale.databaseId ? teamInvoices.find((invoice) => invoice.id === sale.databaseId) : null)}
+      />}
+      settingsPage={<SettingsView
+        cloudReady={cloudReady}
+        canManage={manager}
+        canEditBusiness={!supabase || memberRole === "owner"}
+        business={business}
+        onSaveBusiness={saveBusinessName}
+        onExport={exportBackup}
+      />}
       canManage={workspaceCanManage}
     />
     {workspaceCanManage ? <>
@@ -2521,6 +2542,9 @@ function AccountantApp() {
       <AddStockDialog open={purchaseOpen} defaultSupplier={stockReceiptProduct?.supplier || ""} defaultProduct={stockReceiptProduct} onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
     </> : null}
     <EnhancedSaleDialog open={saleOpen} onOpenChange={changeSaleDialog} products={products} customers={customers} defaultSeller={sellerName} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={workspaceCanManage ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
+    <EnhancedSaleEditDialog open={saleEditOpen} onOpenChange={changeSaleEditDialog} products={products} customers={customers} sale={editingSale?.sale} defaultSeller={sellerName} onCreateCustomer={workspaceCanManage ? addContact : undefined} onAddProduct={workspaceCanManage ? () => openProduct("sale-edit") : undefined} onComplete={handleUpdateSale} />
+    <InvoiceDialog invoice={selectedInvoice} business={business} busy={invoiceBusy} onOpenChange={closeWorkspaceInvoice} onPrint={handleInvoicePrint} onDownload={handleInvoiceDownload} onEdit={selectedInvoice && selectedInvoice.status !== "Void" ? () => handleEditSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((invoice) => invoice.id === selectedInvoice.databaseId) : null) : undefined} onDelete={selectedInvoice && selectedInvoice.status !== "Void" ? () => handleDeleteSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((invoice) => invoice.id === selectedInvoice.databaseId) : null) : undefined} />
+    {workspaceCanManage ? <ConfirmDeleteDialog target={deleteTarget} onOpenChange={(isOpen) => { if (!isOpen) closeActiveDialog(); }} onConfirm={confirmDelete} /> : null}
     {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
   </>;
 

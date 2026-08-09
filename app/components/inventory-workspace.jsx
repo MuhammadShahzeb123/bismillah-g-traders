@@ -26,12 +26,15 @@ import {
   DocumentText24Regular,
   Edit20Regular,
   Home24Regular,
+  Money24Regular,
   PersonAdd24Regular,
   Receipt24Regular,
   Search20Regular,
   Settings24Regular,
   Warning24Regular,
 } from "@fluentui/react-icons";
+import { MobileAppShell } from "@/app/components/mobile-app-shell";
+import { viewForWorkspacePage, workspacePageForView } from "@/app/lib/mobile-navigation.mjs";
 
 const money = new Intl.NumberFormat("en-PK", {
   style: "currency",
@@ -53,6 +56,13 @@ const quantityUnitOptions = [
   ["piece", "Piece"],
   ["item", "Item"],
 ];
+
+const salespersonWorkspacePages = new Set(["home", "sales", "settings", "not-found"]);
+
+function normalizedWorkspacePage(activeView, canManage) {
+  const requestedPage = workspacePageForView(activeView || (canManage ? "overview" : "sales"));
+  return canManage || salespersonWorkspacePages.has(requestedPage) ? requestedPage : "sales";
+}
 
 function quantityUnitSize(product, unit) {
   const piecesPerCarton = Math.max(1, Math.floor(number(product?.piecesPerCarton)) || 1);
@@ -438,6 +448,10 @@ function SalespeopleDialog({ open, members, cloudReady, loading, onClose, onInvi
 
 export default function InventoryWorkspace({
   business,
+  sellerName = "Store staff",
+  role = "owner",
+  activeView = "overview",
+  onNavigate,
   products,
   sales,
   inventoryEvents,
@@ -451,11 +465,20 @@ export default function InventoryWorkspace({
   teamLoading = false,
   onInviteSalesperson,
   onRefreshSalespeople,
+  homePage,
+  salesPage,
+  purchasesPage,
+  contactsPage,
+  suppliersPage,
+  accountingPage,
+  reportsPage,
+  salesTeamPage,
+  notFoundPage,
   invoicePage,
   settingsPage,
   canManage = true,
 }) {
-  const [page, setPage] = useState(canManage ? "inventory" : "invoices");
+  const [page, setPage] = useState(() => normalizedWorkspacePage(activeView, canManage));
   const [expanded, setExpanded] = useState(() => new Set());
   const [scope, setScope] = useState({ supplier: "", productId: "" });
   const [treeQuery, setTreeQuery] = useState("");
@@ -463,12 +486,15 @@ export default function InventoryWorkspace({
   const [entryOpen, setEntryOpen] = useState(false);
   const [salespeopleOpen, setSalespeopleOpen] = useState(false);
   useEffect(() => {
+    const requestedPage = workspacePageForView(activeView || (canManage ? "overview" : "sales"));
+    const nextPage = normalizedWorkspacePage(activeView, canManage);
+    setPage(nextPage);
+    if (!canManage && requestedPage !== nextPage) onNavigate?.(viewForWorkspacePage(nextPage));
     if (canManage) return;
-    setPage("invoices");
     setEntryOpen(false);
     setAction(null);
     setSalespeopleOpen(false);
-  }, [canManage]);
+  }, [activeView, canManage, onNavigate]);
   const activity = useMemo(() => productActivity(products, sales, inventoryEvents), [inventoryEvents, products, sales]);
   const groups = useMemo(() => {
     const grouped = new Map();
@@ -521,90 +547,122 @@ export default function InventoryWorkspace({
     return next;
   });
   const toggleAll = () => setExpanded((current) => visibleGroups.every((group) => current.has(group.supplier)) ? new Set([...current].filter((supplier) => !visibleGroups.some((group) => group.supplier === supplier))) : new Set([...current, ...visibleGroups.map((group) => group.supplier)]));
-  const scopeLabel = selectedProduct ? "Product focus" : currentSupplier ? "Supplier focus" : page === "analytics" ? "Supplier analytics" : "Supplier inventory";
-  const treePage = page === "inventory" || page === "analytics";
-  const pageTitle = page === "inventory" ? "Inventory workspace" : page === "analytics" ? "Analytics workspace" : page === "invoices" ? "Sales invoices" : "Store settings";
+  const scopeLabel = selectedProduct ? "Product focus" : currentSupplier ? "Supplier focus" : page === "analytics" ? "Stock insights" : "Stock overview";
+  const treePage = page === "stock" || page === "analytics";
+  const pageTitle = page === "stock" ? "Stock" : page === "analytics" ? "Stock insights" : page === "sales" ? "Sales" : page === "purchases" ? "Purchases" : page === "home" ? "Home" : page === "settings" ? "Settings" : page === "not-found" ? "Page not found" : "Store workspace";
+  const navigatePage = (nextPage) => {
+    setPage(nextPage);
+    onNavigate?.(viewForWorkspacePage(nextPage));
+  };
+  const primaryItems = canManage
+    ? [
+      { id: "home", label: "Home", icon: Home24Regular },
+      { id: "sales", label: "Sales", icon: Receipt24Regular },
+      { id: "stock", label: "Stock", icon: Box24Regular },
+    ]
+    : [
+      { id: "home", label: "Home", icon: Home24Regular },
+      { id: "sales", label: "Sales", icon: Receipt24Regular },
+    ];
+  const moreItems = canManage
+    ? [
+      { id: "purchases", label: "Purchases", icon: Cart24Regular },
+      { id: "analytics", label: "Stock insights", icon: ChartMultiple24Regular },
+      { id: "contacts", label: "Contacts", icon: PersonAdd24Regular },
+      { id: "suppliers", label: "Suppliers", icon: Building24Regular },
+      { id: "accounting", label: "Accounting", icon: Money24Regular },
+      { id: "reports", label: "Reports", icon: ChartMultiple24Regular },
+      { id: "sales-team", label: "Sales team", icon: PersonAdd24Regular },
+      { id: "settings", label: "Settings", icon: Settings24Regular },
+    ]
+    : [{ id: "settings", label: "Settings", icon: Settings24Regular }];
+  const pageContent = page === "home"
+    ? homePage
+    : page === "sales"
+    ? (salesPage || invoicePage)
+    : page === "purchases"
+    ? purchasesPage
+    : page === "contacts"
+    ? contactsPage
+    : page === "suppliers"
+    ? suppliersPage
+    : page === "accounting"
+    ? accountingPage
+    : page === "reports"
+    ? reportsPage
+    : page === "sales-team"
+    ? salesTeamPage
+    : page === "settings"
+    ? settingsPage
+    : page === "not-found"
+    ? notFoundPage
+    : null;
 
-  return <main className="inventory-workspace">
-    <aside className="inventory-rail">
-      <div className="inventory-brand"><span><Building24Regular /></span><div><strong>Bismillah G.</strong><small>{canManage ? "Stock control" : "Sales workspace"}</small></div></div>
-      <nav className="inventory-rail-nav" aria-label="Workspace navigation">
-        {canManage ? <>
-          <button type="button" className={page === "inventory" ? "active" : ""} onClick={() => setPage("inventory")}><Home24Regular /><span>Inventory</span></button>
-          <button type="button" className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}><ChartMultiple24Regular /><span>Analytics</span></button>
-          <button type="button" className={page === "invoices" ? "active" : ""} onClick={() => setPage("invoices")}><DocumentText24Regular /><span>Invoices</span></button>
-          <button type="button" className={page === "settings" ? "active" : ""} onClick={() => setPage("settings")}><Settings24Regular /><span>Settings</span></button>
-          <button type="button" onClick={() => setSalespeopleOpen(true)}><PersonAdd24Regular /><span>Salespeople</span></button>
-        </> : <>
-          <button type="button" className="active" onClick={() => setPage("invoices")}><DocumentText24Regular /><span>My invoices</span></button>
-          <button type="button" onClick={() => onOpenSale()}><Add24Regular /><span>Create sale</span></button>
-        </>}
-      </nav>
-      <div className="inventory-rail-help"><Warning24Regular /><span>{canManage ? "Tap a supplier, then a product, to drill into stock and activity." : "Your invoice list contains only sales created with your account."}</span></div>
-    </aside>
-
-    <section className="inventory-main">
-      <header className="inventory-topbar"><div><small>{business}</small><strong>{canManage ? pageTitle : "My sales workspace"}</strong></div>{canManage && treePage ? <div className="inventory-top-actions"><Button appearance="primary" icon={<Add24Regular />} onClick={() => setEntryOpen(true)}>New entry</Button></div> : !canManage ? <div className="inventory-top-actions"><Button appearance="primary" icon={<Add24Regular />} onClick={() => onOpenSale()}>Create sale</Button></div> : null}</header>
-      {canManage && treePage ? <div className="inventory-page">
-        <section className="inventory-heading">
-          <div className="inventory-heading-copy">
-            <span>{scopeLabel}</span>
-            <h1>{scopeTitle}</h1>
-            <p>{page === "inventory" ? "Search a supplier or product, then use the arrow to open or close its branch. Product rows show supplier and stock, never pricing." : "Sales, products given, stock, and damaged returns follow the same searchable supplier tree."}</p>
-          </div>
-          <div className="inventory-heading-actions">
-            {hasBack ? <Button appearance="subtle" icon={<ArrowLeft24Regular />} onClick={goBack}>Back</Button> : canManage ? <Button appearance="subtle" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button> : null}
-            {visibleGroups.length ? <Button appearance="subtle" onClick={toggleAll}>{visibleGroups.every((group) => expanded.has(group.supplier)) ? "Collapse all" : "Expand all"}</Button> : null}
-          </div>
-        </section>
-
-        <section className="inventory-overview-panel">
-          <div className="inventory-overview-head"><div><span>{page === "inventory" ? "Selected stock" : "Selected analytics"}</span><strong>{scopeTitle}</strong></div>{selectedProduct && canManage ? <Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditProduct(selectedProduct)}>Edit product</Button> : null}</div>
-          <ScopeStats products={scopedProducts} activity={activity} mode={page} />
-          {selectedProduct ? <div className="inventory-product-actions">
-            <Button appearance="primary" icon={<Receipt24Regular />} onClick={() => onOpenSale(selectedProduct)}>Sell product</Button>
-            {canManage ? <Button appearance="secondary" icon={<Cart24Regular />} onClick={() => onReceiveStock(selectedProduct)}>Restock</Button> : null}
-            {canManage ? <Button appearance="secondary" onClick={() => setAction({ type: "refund", product: selectedProduct })}>Refund to stock</Button> : null}
-            {canManage ? <Button appearance="secondary" icon={<Warning24Regular />} onClick={() => setAction({ type: "damage_return", product: selectedProduct })}>Damage return</Button> : null}
-          </div> : null}
-        </section>
-
-        {page === "analytics" && !selectedProduct ? <section className="supplier-activity-panel analytics-supplier-panel">
-          <div className="supplier-activity-heading"><div><span>Supplier comparison</span><h2>Sales, products given, and stock left</h2></div><ChartMultiple24Regular /></div>
-          {groups.length ? <SupplierActivityList groups={groups} activity={activity} onSelectSupplier={selectSupplier} /> : null}
-        </section> : null}
-
-        <section className={page === "inventory" ? "inventory-tree-panel" : "inventory-tree-panel analytics-tree-panel"}>
-          <div className="inventory-tree-head"><div><span>{page === "inventory" ? "Supplier tree" : "Analytics tree"}</span><strong>{visibleGroups.length ? `${visibleGroups.length} supplier${visibleGroups.length === 1 ? "" : "s"}` : "No suppliers"}</strong></div><div className="inventory-tree-tools"><div className="inventory-tree-search"><Search20Regular /><Input aria-label="Search suppliers or products" value={treeQuery} onChange={(_, data) => setTreeQuery(data.value)} placeholder="Search supplier or product" /></div>{treeQuery ? <Button appearance="subtle" size="small" onClick={() => setTreeQuery("")}>Clear</Button> : null}</div></div>
-          {visibleGroups.length ? <div className="supplier-tree">
-            {visibleGroups.map((group) => <SupplierNode key={group.supplier} supplier={group.supplier} products={group.products} activity={activity} expanded={expanded.has(group.supplier)} selectedSupplier={scope.supplier === group.supplier} selectedProductId={scope.productId} onToggle={toggleSupplier} onSelectSupplier={selectSupplier} onSelectProduct={selectProduct} onSell={onOpenSale} onRestock={onReceiveStock} canManage={canManage} />)}
-          </div> : <div className="inventory-empty"><Search20Regular /><strong>{groups.length ? "No matching supplier or product" : "No products yet"}</strong><span>{groups.length ? "Try another search, or clear this search to see every supplier." : "Add a product, assign a supplier, and this tree will be ready to use."}</span>{groups.length ? <Button appearance="secondary" onClick={() => setTreeQuery("")}>Clear search</Button> : canManage ? <Button appearance="primary" onClick={onAddProduct}>Add product</Button> : null}</div>}
-        </section>
-
-        {page === "inventory" && !selectedProduct ? <section className="supplier-activity-panel">
-          <div className="supplier-activity-heading"><div><span>Supplier activity</span><h2>Every supplier at a glance</h2></div><ChartMultiple24Regular /></div>
-          {groups.length ? <SupplierActivityList groups={groups} activity={activity} onSelectSupplier={selectSupplier} /> : null}
-        </section> : null}
-      </div> : <div className="inventory-page inventory-secondary-page">{!canManage || page === "invoices" ? invoicePage : settingsPage}</div>}
+  const treeContent = <div className="inventory-page">
+    <section className="inventory-heading">
+      <div className="inventory-heading-copy">
+        <span>{scopeLabel}</span>
+        <h1>{scopeTitle}</h1>
+        <p>{page === "stock" ? "Search a supplier or product, then open a branch to see stock and quick actions." : "Compare sales, products given, stock left, and damaged returns by supplier."}</p>
+      </div>
+      <div className="inventory-heading-actions">
+        {hasBack ? <Button appearance="subtle" icon={<ArrowLeft24Regular />} onClick={goBack}>Back</Button> : null}
+        {canManage ? <Button appearance="secondary" icon={<Add24Regular />} onClick={onAddProduct}>Add product</Button> : null}
+        {page === "stock" && canManage ? <Button appearance="primary" icon={<Cart24Regular />} onClick={() => setEntryOpen(true)}>Add stock</Button> : null}
+        {visibleGroups.length ? <Button appearance="subtle" onClick={toggleAll}>{visibleGroups.every((group) => expanded.has(group.supplier)) ? "Collapse all" : "Expand all"}</Button> : null}
+      </div>
     </section>
 
-    <nav className={canManage ? "inventory-mobile-nav" : "inventory-mobile-nav salesperson-inventory-mobile-nav"} aria-label="Mobile workspace navigation">
-      {canManage ? <>
-        <button type="button" className={page === "inventory" ? "active" : ""} onClick={() => setPage("inventory")}><Home24Regular /><span>Inventory</span></button>
-        <button type="button" className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}><ChartMultiple24Regular /><span>Analytics</span></button>
-        <button type="button" className={page === "invoices" ? "active" : ""} onClick={() => setPage("invoices")}><DocumentText24Regular /><span>Invoices</span></button>
-        <button type="button" className={page === "settings" ? "active" : ""} onClick={() => setPage("settings")}><Settings24Regular /><span>Settings</span></button>
-        <button type="button" className="inventory-mobile-sell" onClick={() => setEntryOpen(true)}><Add24Regular /><span>New entry</span></button>
-      </> : <>
-        <button type="button" className="active" onClick={() => setPage("invoices")}><DocumentText24Regular /><span>My invoices</span></button>
-        <button type="button" className="inventory-mobile-sell" onClick={() => onOpenSale()}><Add24Regular /><span>Create sale</span></button>
-      </>}
-    </nav>
+    <section className="inventory-overview-panel">
+      <div className="inventory-overview-head"><div><span>{page === "stock" ? "Stock at a glance" : "Insights at a glance"}</span><strong>{scopeTitle}</strong></div>{selectedProduct && canManage ? <Button appearance="subtle" icon={<Edit20Regular />} onClick={() => onEditProduct(selectedProduct)}>Edit product</Button> : null}</div>
+      <ScopeStats products={scopedProducts} activity={activity} mode={page === "stock" ? "inventory" : "analytics"} />
+      {selectedProduct ? <div className="inventory-product-actions">
+        <Button appearance="primary" icon={<Receipt24Regular />} onClick={() => onOpenSale(selectedProduct)}>Sell product</Button>
+        {canManage ? <Button appearance="secondary" icon={<Cart24Regular />} onClick={() => onReceiveStock(selectedProduct)}>Restock</Button> : null}
+        {canManage ? <Button appearance="secondary" onClick={() => setAction({ type: "refund", product: selectedProduct })}>Refund to stock</Button> : null}
+        {canManage ? <Button appearance="secondary" icon={<Warning24Regular />} onClick={() => setAction({ type: "damage_return", product: selectedProduct })}>Damaged return</Button> : null}
+      </div> : null}
+    </section>
 
+    {page === "analytics" && !selectedProduct ? <section className="supplier-activity-panel analytics-supplier-panel">
+      <div className="supplier-activity-heading"><div><span>Supplier comparison</span><h2>Sales, products given, and stock left</h2></div><ChartMultiple24Regular /></div>
+      {groups.length ? <SupplierActivityList groups={groups} activity={activity} onSelectSupplier={selectSupplier} /> : null}
+    </section> : null}
+
+    <section className={page === "stock" ? "inventory-tree-panel" : "inventory-tree-panel analytics-tree-panel"}>
+      <div className="inventory-tree-head"><div><span>{page === "stock" ? "Supplier tree" : "Insights tree"}</span><strong>{visibleGroups.length ? `${visibleGroups.length} supplier${visibleGroups.length === 1 ? "" : "s"}` : "No suppliers"}</strong></div><div className="inventory-tree-tools"><div className="inventory-tree-search"><Search20Regular /><Input aria-label="Search suppliers or products" value={treeQuery} onChange={(_, data) => setTreeQuery(data.value)} placeholder="Search supplier or product" /></div>{treeQuery ? <Button appearance="subtle" size="small" onClick={() => setTreeQuery("")}>Clear</Button> : null}</div></div>
+      {visibleGroups.length ? <div className="supplier-tree">
+        {visibleGroups.map((group) => <SupplierNode key={group.supplier} supplier={group.supplier} products={group.products} activity={activity} expanded={expanded.has(group.supplier)} selectedSupplier={scope.supplier === group.supplier} selectedProductId={scope.productId} onToggle={toggleSupplier} onSelectSupplier={selectSupplier} onSelectProduct={selectProduct} onSell={onOpenSale} onRestock={onReceiveStock} canManage={canManage} />)}
+      </div> : <div className="inventory-empty"><Search20Regular /><strong>{groups.length ? "No matching supplier or product" : "No products yet"}</strong><span>{groups.length ? "Try another search, or clear this search to see every supplier." : "Add a product, assign a supplier, and this tree will be ready to use."}</span>{groups.length ? <Button appearance="secondary" onClick={() => setTreeQuery("")}>Clear search</Button> : canManage ? <Button appearance="primary" onClick={onAddProduct}>Add product</Button> : null}</div>}
+    </section>
+
+    {page === "stock" && !selectedProduct ? <section className="supplier-activity-panel">
+      <div className="supplier-activity-heading"><div><span>Supplier activity</span><h2>Every supplier at a glance</h2></div><ChartMultiple24Regular /></div>
+      {groups.length ? <SupplierActivityList groups={groups} activity={activity} onSelectSupplier={selectSupplier} /> : null}
+    </section> : null}
+  </div>;
+
+  return <>
+    <MobileAppShell
+      business={business}
+      sellerName={sellerName}
+      role={role}
+      pageLabel={pageTitle}
+      syncLabel={cloudReady ? "Synced" : "Saved on this device"}
+      syncReady={cloudReady}
+      activePage={page}
+      primaryItems={primaryItems}
+      moreItems={moreItems}
+      onNavigate={navigatePage}
+      onSell={() => onOpenSale()}
+      onOpenSettings={() => navigatePage("settings")}
+    >
+      {treePage ? treeContent : <div className="inventory-page inventory-secondary-page">{pageContent}</div>}
+    </MobileAppShell>
     {canManage ? <>
       <EntryActionDialog open={entryOpen} canManage={canManage} onClose={() => setEntryOpen(false)} onSale={onOpenSale} onRestock={() => onReceiveStock()} onRefund={() => setAction({ type: "refund", product: selectedProduct || null })} onDamageReturn={() => setAction({ type: "damage_return", product: selectedProduct || null })} />
       <ActionDialog state={action} products={products} sales={sales} events={inventoryEvents} onClose={() => setAction(null)} onCommit={onRecordTransaction} />
       <SalespeopleDialog open={salespeopleOpen} members={teamMembers} cloudReady={cloudReady} loading={teamLoading} onClose={() => setSalespeopleOpen(false)} onInvite={onInviteSalesperson} onRefresh={onRefreshSalespeople} />
     </> : null}
-  </main>;
+  </>;
 }

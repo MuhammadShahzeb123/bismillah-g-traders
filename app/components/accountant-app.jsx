@@ -58,6 +58,7 @@ import { downloadInvoicePdf, invoiceLines, printInvoice } from "@/app/lib/invoic
 import { useAppPasscode } from "@/app/components/app-passcode-lock";
 import AddStockDialog from "@/app/components/add-stock-dialog";
 import InventoryWorkspace from "@/app/components/inventory-workspace";
+import { ManagerHome, SalespersonHome } from "@/app/components/mobile-home";
 import { EnhancedSaleDialog, EnhancedSaleEditDialog } from "@/app/components/sales-invoice-dialogs";
 import {
   calculateSaleLine,
@@ -127,7 +128,7 @@ const moreNav = [
   { id: "settings", label: "Settings", icon: Settings24Regular },
 ];
 
-const appViews = new Set([...nav.map((item) => item.id), ...moreNav.map((item) => item.id)]);
+const appViews = new Set([...nav.map((item) => item.id), ...moreNav.map((item) => item.id), "analytics"]);
 
 function readAppRoute() {
   if (typeof window === "undefined") return { view: "overview", dialog: "", record: "", kind: "", type: "", supplierId: "", page: false, invalidPath: "" };
@@ -377,6 +378,7 @@ function teamInvoiceToSale(invoice) {
   return {
     id: invoice?.invoice_number || invoice?.id || "Sales invoice",
     databaseId: invoice?.id,
+    sellerId: invoice?.seller_id,
     seller: invoice?.seller_name || "Salesperson",
     customer: invoice?.customer_name || "Walk-in customer",
     items: Array.isArray(invoice?.items) ? invoice.items : [],
@@ -1690,6 +1692,7 @@ function AccountantApp() {
   const [cloudBusinessId, setCloudBusinessId] = useState(null);
   const [cloudReady, setCloudReady] = useState(false);
   const [memberRole, setMemberRole] = useState(isSupabaseConfigured ? null : "owner");
+  const [currentUserId, setCurrentUserId] = useState(null);
   const [teamMembers, setTeamMembers] = useState([]);
   const [teamInvoices, setTeamInvoices] = useState([]);
   const [teamLoading, setTeamLoading] = useState(false);
@@ -1857,6 +1860,7 @@ function AccountantApp() {
         return;
       }
       const user = userData.user;
+      setCurrentUserId(user.id);
       const { error: claimError } = await supabase.rpc("claim_salesperson_invitations");
       if (claimError || cancelled) {
         if (claimError) setNotice("Your invited sales access could not be activated. Please try signing in again.");
@@ -1933,7 +1937,7 @@ function AccountantApp() {
   useEffect(() => { if (!notice) return undefined; const timeout = window.setTimeout(() => setNotice(""), 3600); return () => window.clearTimeout(timeout); }, [notice]);
 
   useEffect(() => {
-    if (memberRole !== "salesperson" || view === "sales") return;
+    if (memberRole !== "salesperson" || ["overview", "sales", "settings", "not-found"].includes(view)) return;
     closeAllDialogs();
     setView("sales");
     writeRoute({ view: "sales" }, true);
@@ -2366,7 +2370,13 @@ function AccountantApp() {
   };
   const postPurchase = ({ supplier, lines, status, total }) => {
     const id = nextReference("PUR", purchases);
-    const receiptLines = lines.map((line) => ({ ...line, ...calculateStockReceiptLine(line, line) }));
+    const selectedSupplier = String(supplier || "").trim();
+    const usableSelectedSupplier = selectedSupplier && !["Not assigned", "Unassigned"].includes(selectedSupplier) ? selectedSupplier : "";
+    const receiptLines = lines.map((line) => {
+      const lineSupplier = String(line.supplier || "").trim();
+      const resolvedSupplier = lineSupplier && !["Not assigned", "Unassigned"].includes(lineSupplier) ? lineSupplier : usableSelectedSupplier || "Unassigned";
+      return { ...line, supplier: resolvedSupplier, ...calculateStockReceiptLine(line, line) };
+    });
     const receivedItems = receiptLines.reduce((sum, line) => sum + line.quantityInItems, 0);
     const receiptTotal = Math.round((Number(total) + Number.EPSILON) * 100) / 100;
     const createdAt = new Date();
@@ -2406,6 +2416,10 @@ function AccountantApp() {
   };
 
   const handleEditSale = (sale, rawInvoice = null) => {
+    if (memberRole === "salesperson" && sale?.teamInvoice && sale.sellerId !== currentUserId) {
+      setNotice("Salespeople can edit only their own invoices.");
+      return;
+    }
     setEditingSale({ sale, rawInvoice });
     setSelectedInvoice(null);
     setSaleEditOpen(true);
@@ -2550,11 +2564,20 @@ function AccountantApp() {
     return () => window.cancelAnimationFrame(frame);
   }, [productReturnTo, route.dialog]);
 
-  if (!clientReady || (supabase && !hydrated)) return <main className="auth-loading"><span></span><span></span><span></span></main>;
+  if (!clientReady || (supabase && !hydrated)) return <main className="auth-loading" role="status" aria-live="polite"><span className="auth-loading-label">Loading your workspace</span><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></main>;
 
   const workspaceCanManage = isManagerRole(memberRole);
+  const canEditSelectedInvoice = Boolean(
+    selectedInvoice
+      && selectedInvoice.status !== "Void"
+      && (!salesperson || !selectedInvoice.teamInvoice || selectedInvoice.sellerId === currentUserId),
+  );
   const workspaceSales = [...sales, ...teamInvoices.map(teamInvoiceToSale).filter((invoice) => !sales.some((sale) => sale.id === invoice.id))];
-  const openWorkspaceInvoice = (invoice) => setSelectedInvoice(invoice);
+  const openWorkspaceInvoice = (invoice) => {
+    if (!invoice) return;
+    setSelectedInvoice(invoice);
+    openDialogRoute("invoice", invoice.id);
+  };
   const closeWorkspaceInvoice = () => {
     setSelectedInvoice(null);
     if (readAppRoute().dialog === "invoice") closeActiveDialog();
@@ -2586,6 +2609,10 @@ function AccountantApp() {
   return <>
     <InventoryWorkspace
       business={business}
+      sellerName={sellerName}
+      role={salesperson ? "Salesperson" : manager ? "Manager" : "Workspace"}
+      activeView={view}
+      onNavigate={navigateToView}
       products={products}
       sales={workspaceSales}
       inventoryEvents={inventoryEvents}
@@ -2599,6 +2626,44 @@ function AccountantApp() {
       teamLoading={teamLoading}
       onInviteSalesperson={workspaceCanManage ? inviteSalesperson : undefined}
       onRefreshSalespeople={workspaceCanManage ? refreshSalesTeam : undefined}
+      homePage={manager ? <ManagerHome
+        business={business}
+        sellerName={sellerName}
+        sales={sales}
+        teamSales={teamInvoices.map(teamInvoiceToSale)}
+        products={products}
+        contacts={contacts}
+        onSell={openSaleDialog}
+        onAddStock={openStockDialog}
+        onCheckStock={() => navigateToView("inventory")}
+        onAddProduct={() => openProduct()}
+        onAddExpense={openExpenseDialog}
+        onViewSales={() => navigateToView("sales")}
+        onViewStock={() => navigateToView("inventory")}
+        onOpenInvoice={openWorkspaceInvoice}
+      /> : <SalespersonHome
+        sellerName={sellerName}
+        sales={workspaceSales}
+        products={products}
+        onSell={openSaleDialog}
+        onViewSales={() => navigateToView("sales")}
+        onOpenInvoice={openWorkspaceInvoice}
+      />}
+      salesPage={<SalesView
+        sales={workspaceSales}
+        personal={salesperson}
+        onSell={openSaleDialog}
+        onOpenInvoice={openWorkspaceInvoice}
+        onEditSale={(sale) => handleEditSale(sale, sale.databaseId ? teamInvoices.find((invoice) => invoice.id === sale.databaseId) : null)}
+        onDeleteSale={workspaceCanManage ? (sale) => handleDeleteSale(sale, sale.databaseId ? teamInvoices.find((invoice) => invoice.id === sale.databaseId) : null) : undefined}
+      />}
+      purchasesPage={<PurchasesView purchases={purchases} onPurchase={openStockDialog} />}
+      contactsPage={<ContactsView contacts={contacts} onAddCustomer={() => openContact("Customer")} onAddSupplier={() => openContact("Supplier")} onEditContact={editContact} onDeleteContact={(contact) => openDeleteDialog("contact", contact)} />}
+      suppliersPage={<SuppliersView contacts={contacts} onAddSupplier={() => openContact("Supplier")} onAddProduct={(supplier) => openProduct(null, supplier.id || supplier.name)} onEditContact={editContact} onDeleteContact={(contact) => openDeleteDialog("contact", contact)} />}
+      accountingPage={<AccountingView journals={journals} onJournal={openJournalDialog} onExpense={openExpenseDialog} />}
+      reportsPage={<ReportsView setView={navigateToView} />}
+      salesTeamPage={<SalesTeamView members={teamMembers} invoices={teamInvoices} cloudReady={cloudReady} loading={teamLoading} inviteOpen={inviteOpen} invitePage={route.page && route.dialog === "invite"} onInviteOpenChange={changeInviteDialog} onInvite={inviteSalesperson} onRemove={(member) => openDeleteDialog("salesperson", member)} onRefresh={refreshSalesTeam} onOpenInvoice={openWorkspaceInvoice} onEditSale={handleEditSale} onDeleteSale={handleDeleteSale} />}
+      notFoundPage={<NotFoundView onGoHome={() => navigateToView("overview")} />}
       invoicePage={<SalesView
         sales={workspaceSales}
         personal={salesperson}
@@ -2618,14 +2683,17 @@ function AccountantApp() {
       canManage={workspaceCanManage}
     />
     {workspaceCanManage ? <>
-      <ProductDialog open={productOpen} product={selectedProduct} defaultSupplier={suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || "Not assigned"} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
-      <AddStockDialog open={purchaseOpen} defaultSupplier={stockReceiptProduct?.supplier || ""} defaultProduct={stockReceiptProduct} onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
+      <ProductDialog open={productOpen} product={selectedProduct} page={route.page && route.dialog === "product"} defaultSupplier={suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || (route.supplierId && !selectedProduct ? route.supplierId : "Not assigned")} onOpenChange={changeProductDialog} suppliers={suppliers} onCreateSupplier={addContact} onSave={saveProduct} />
+      <AddStockDialog open={purchaseOpen} page={route.page && route.dialog === "stock"} preserveDraft={productReturnTo === "purchase"} defaultSupplier={stockReceiptProduct?.supplier || suppliers.find((supplier) => (supplier.id || supplier.name) === route.supplierId)?.name || ""} defaultProduct={stockReceiptProduct} onOpenChange={changeStockDialog} products={products} suppliers={suppliers} onCreateSupplier={addContact} onAddProduct={() => openProduct("purchase")} onComplete={postPurchase} />
+      <ExpenseDialog page={route.page && route.dialog === "expense"} open={expenseOpen} onOpenChange={changeExpenseDialog} onAdd={postExpense} />
+      <ContactDialog open={contactOpen} page={route.page && route.dialog === "contact"} defaultType={contactType} contact={selectedContact} onOpenChange={changeContactDialog} onSave={saveContact} />
+      <JournalDialog page={route.page && route.dialog === "journal"} open={journalOpen} onOpenChange={changeJournalDialog} onAdd={postJournal} />
     </> : null}
-    <EnhancedSaleDialog open={saleOpen} onOpenChange={changeSaleDialog} products={products} customers={customers} defaultSeller={sellerName} defaultProduct={saleStartingProduct} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={workspaceCanManage ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
-    <EnhancedSaleEditDialog open={saleEditOpen} onOpenChange={changeSaleEditDialog} products={products} customers={customers} sale={editingSale?.sale} defaultSeller={sellerName} onCreateCustomer={workspaceCanManage ? addContact : undefined} onAddProduct={workspaceCanManage ? () => openProduct("sale-edit") : undefined} onComplete={handleUpdateSale} lockSeller={salesperson} />
-    <InvoiceDialog invoice={selectedInvoice} business={business} busy={invoiceBusy} onOpenChange={closeWorkspaceInvoice} onPrint={handleInvoicePrint} onDownload={handleInvoiceDownload} onEdit={selectedInvoice && selectedInvoice.status !== "Void" ? () => handleEditSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((invoice) => invoice.id === selectedInvoice.databaseId) : null) : undefined} onDelete={workspaceCanManage && selectedInvoice && selectedInvoice.status !== "Void" ? () => handleDeleteSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((invoice) => invoice.id === selectedInvoice.databaseId) : null) : undefined} />
+    <EnhancedSaleDialog page={route.page && route.dialog === "sale"} preserveDraft={productReturnTo === "sale"} open={saleOpen} onOpenChange={changeSaleDialog} products={products} customers={customers} defaultSeller={sellerName} defaultProduct={saleStartingProduct} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={workspaceCanManage ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
+    <EnhancedSaleEditDialog page={route.page && route.dialog === "sale-edit"} preserveDraft={productReturnTo === "sale-edit"} open={saleEditOpen} onOpenChange={changeSaleEditDialog} products={products} customers={customers} sale={editingSale?.sale} defaultSeller={sellerName} onCreateCustomer={workspaceCanManage ? addContact : undefined} onAddProduct={workspaceCanManage ? () => openProduct("sale-edit") : undefined} onComplete={handleUpdateSale} lockSeller={salesperson} />
+    <InvoiceDialog invoice={selectedInvoice} business={business} busy={invoiceBusy} onOpenChange={closeWorkspaceInvoice} onPrint={handleInvoicePrint} onDownload={handleInvoiceDownload} onEdit={canEditSelectedInvoice ? () => handleEditSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((invoice) => invoice.id === selectedInvoice.databaseId) : null) : undefined} onDelete={workspaceCanManage && selectedInvoice && selectedInvoice.status !== "Void" ? () => handleDeleteSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((invoice) => invoice.id === selectedInvoice.databaseId) : null) : undefined} />
     {workspaceCanManage ? <ConfirmDeleteDialog target={deleteTarget} onOpenChange={(isOpen) => { if (!isOpen) closeActiveDialog(); }} onConfirm={confirmDelete} /> : null}
-    {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
+    {notice ? <div className="notice" role="status" aria-live="polite"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
   </>;
 
   const content = {
@@ -2672,7 +2740,7 @@ function AccountantApp() {
     </section>
     <nav className={salesperson ? "mobile-nav salesperson-mobile-nav" : "mobile-nav"} aria-label="Mobile navigation">{mobilePrimaryNav.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => navigateToView(item.id)}><Icon /><span>{item.label}</span></button>; })}{manager ? <button className={`mobile-nav-item ${mobileMoreActive ? "active" : ""}`} aria-expanded={moreOpen} aria-controls="mobile-more-menu" onClick={() => setMoreOpen((prev) => !prev)}><Navigation24Regular /><span>More</span></button> : null}<button className="mobile-sell" onClick={openSaleDialog}><Add24Regular /><span>Sell</span></button></nav>
     {moreOpen ? <div className="mobile-overlay" onClick={() => setMoreOpen(false)}><nav className="mobile-menu" id="mobile-more-menu" aria-label="More navigation" onClick={(e) => e.stopPropagation()}>{mobileMoreNav.map((item) => { const Icon = item.icon; return <button className={view === item.id ? "mobile-nav-item active" : "mobile-nav-item"} key={item.id} onClick={() => { navigateToView(item.id); setMoreOpen(false); }}><Icon /><span>{item.label}</span></button>; })}</nav></div> : null}
-    {notice ? <div className="notice"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
+    {notice ? <div className="notice" role="status" aria-live="polite"><CheckmarkCircle20Filled />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><Dismiss24Regular /></button></div> : null}
     <EnhancedSaleDialog page={route.page && route.dialog === "sale"} preserveDraft={productReturnTo === "sale"} open={saleOpen} onOpenChange={changeSaleDialog} products={products} customers={customers} defaultSeller={sellerName} defaultProduct={saleStartingProduct} onCreateCustomer={salesperson ? undefined : addContact} onAddProduct={manager ? () => openProduct("sale") : undefined} onComplete={salesperson ? postSalespersonSale : postSale} lockSeller={salesperson} />
     <EnhancedSaleEditDialog page={route.page && route.dialog === "sale-edit"} preserveDraft={productReturnTo === "sale-edit"} open={saleEditOpen} onOpenChange={changeSaleEditDialog} products={products} customers={customers} sale={editingSale?.sale} defaultSeller={sellerName} onCreateCustomer={manager ? addContact : undefined} onAddProduct={manager ? () => openProduct("sale-edit") : undefined} onComplete={handleUpdateSale} lockSeller={salesperson} />
     <InvoiceDialog invoice={selectedInvoice} business={business} busy={invoiceBusy} onOpenChange={closeInvoice} onPrint={handleInvoicePrint} onDownload={handleInvoiceDownload} onEdit={selectedInvoice && selectedInvoice.status !== "Void" ? () => handleEditSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((inv) => inv.id === selectedInvoice.databaseId) : null) : undefined} onDelete={manager && selectedInvoice && selectedInvoice.status !== "Void" ? () => handleDeleteSale(selectedInvoice, selectedInvoice.databaseId ? teamInvoices.find((inv) => inv.id === selectedInvoice.databaseId) : null) : undefined} />

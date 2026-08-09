@@ -16,6 +16,7 @@ import {
   Text,
 } from "@fluentui/react-components";
 import { Add24Regular, ArrowLeft24Regular, Box24Regular, Building24Regular, Dismiss24Regular, Search20Regular } from "@fluentui/react-icons";
+import { StepFlow } from "@/app/components/mobile-app-shell";
 import {
   calculateSaleLine,
   createSaleLine,
@@ -244,16 +245,31 @@ function makeQuantityChange(product, line, field, rawValue, stockLimit) {
   return createSaleLine(product, next);
 }
 
+function SaleReview({ cart, products, customer, seller, method, total }) {
+  return <div className="transaction-review">
+    <div className="transaction-review-heading"><div><span>Final check</span><strong>Ready to post</strong></div><strong>{money(total)}</strong></div>
+    <div className="transaction-review-list">{cart.map((line) => {
+      const product = products.find((item) => item.id === line.id) || line;
+      const pricing = calculateSaleLine(product, line);
+      const quantities = lineQuantities(line);
+      return <div className="transaction-review-row" key={line.id}><div><strong>{product.name}</strong><span>{quantities.cartons} carton · {quantities.pieces} piece · {quantities.items} item · {pricing.pricingMode}</span></div><strong>{money(pricing.lineTotal)}</strong></div>;
+    })}</div>
+    <dl className="transaction-review-details"><div><dt>Customer</dt><dd>{customer || "Walk-in customer"}</dd></div><div><dt>Sold by</dt><dd>{seller}</dd></div><div><dt>Payment</dt><dd>{paymentLabel(method)}</dd></div><div><dt>Total</dt><dd>{money(total)}</dd></div></dl>
+  </div>;
+}
+
 function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSeller, defaultProduct = null, onCreateCustomer, onAddProduct, onComplete, lockSeller = false, sale = null, title, submitLabel, page = false, preserveDraft = false }) {
   const [cart, setCart] = useState([]);
   const [customer, setCustomer] = useState("Walk-in customer");
   const [seller, setSeller] = useState(defaultSeller || "Store staff");
   const [method, setMethod] = useState("Cash");
   const [submitting, setSubmitting] = useState(false);
+  const [step, setStep] = useState(0);
   const wasOpen = useRef(false);
 
   useEffect(() => {
     if (open && !wasOpen.current) {
+      setStep(0);
       if (sale) {
         setCart((sale.items || []).map((line) => {
           const product = products.find((item) => item.id === (line.productId || line.id)) || line;
@@ -318,7 +334,22 @@ function SalesInvoiceDialog({ open, onOpenChange, products, customers, defaultSe
     }
   };
 
-  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className={page ? "transaction-dialog route-form-dialog" : "transaction-dialog"}><DialogBody><EntryDialogTitle page={page} title={title} onClose={() => onOpenChange(false)} /><DialogContent><div className="pos-layout sale-pos-layout"><ProductSelectionPanel open={open} products={products} defaultProduct={defaultProduct} onAdd={addProduct} onAddProduct={onAddProduct} /><div className="cart-panel"><div className="dialog-intro"><Text>Invoice summary</Text><span>{cart.length ? `${cart.length} product${cart.length === 1 ? "" : "s"} selected` : "No products selected"}</span></div><div className="cart-lines">{cart.length ? cart.map((line) => { const product = products.find((item) => item.id === line.id) || line; return <SaleLine key={line.id} line={line} product={product} stockLimit={stockLimit(product)} onQuantityChange={(field, value) => updateLine(line.id, { quantityField: field, value })} onHalfRetailChange={(applyHalfRetailRate) => updateLine(line.id, { applyHalfRetailRate, ...(applyHalfRetailRate ? { applyWholesaleRate: false } : {}) })} onHalfRetailPriceChange={(customHalfRetailPiecePrice) => updateLine(line.id, { customHalfRetailPiecePrice })} onWholesaleChange={(applyWholesaleRate) => updateLine(line.id, { applyWholesaleRate, ...(applyWholesaleRate ? { applyHalfRetailRate: false } : {}) })} onRemove={() => setCart((current) => current.filter((item) => item.id !== line.id))} />; }) : <div className="transaction-empty-state compact"><Box24Regular /><strong>Invoice is empty</strong><Text>Select a supplier, then add products to begin.</Text></div>}</div><div className="invoice-fields"><CustomerPicker contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} disabled={lockSeller} /><Field label="Sold by" required><Input value={seller} maxLength={100} disabled={lockSeller} onChange={(_, data) => setSeller(data.value)} /></Field><Field label="Payment"><Dropdown value={paymentLabel(method)} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}>{paymentOptions.map(([value, label]) => <Option key={value} value={value}>{label}</Option>)}</Dropdown></Field></div>{creditNeedsCustomer ? <Text className="form-guidance-error" role="status">Choose or enter a named customer before using pay later.</Text> : null}<div className="cart-total"><span>Invoice total</span><strong>{money(total)}</strong></div></div></div></DialogContent><DialogActions><Button appearance="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>Cancel</Button><Button appearance="primary" disabled={!cartIsValid || creditNeedsCustomer || !seller.trim() || submitting} onClick={complete}>{submitting ? "Saving invoice" : submitLabel}</Button></DialogActions></DialogBody></DialogSurface></Dialog>;
+  const saleLines = cart.length ? cart.map((line) => {
+    const product = products.find((item) => item.id === line.id) || line;
+    return <SaleLine key={line.id} line={line} product={product} stockLimit={stockLimit(product)} onQuantityChange={(field, value) => updateLine(line.id, { quantityField: field, value })} onHalfRetailChange={(applyHalfRetailRate) => updateLine(line.id, { applyHalfRetailRate, ...(applyHalfRetailRate ? { applyWholesaleRate: false } : {}) })} onHalfRetailPriceChange={(customHalfRetailPiecePrice) => updateLine(line.id, { customHalfRetailPiecePrice })} onWholesaleChange={(applyWholesaleRate) => updateLine(line.id, { applyWholesaleRate, ...(applyWholesaleRate ? { applyHalfRetailRate: false } : {}) })} onRemove={() => setCart((current) => current.filter((item) => item.id !== line.id))} />;
+  }) : <div className="transaction-empty-state compact"><Box24Regular /><strong>Invoice is empty</strong><Text>Select a supplier, then add products to begin.</Text></div>;
+  const invoiceFields = <><CustomerPicker contacts={customers} value={customer} onChange={setCustomer} onCreate={onCreateCustomer} disabled={lockSeller} /><Field label="Sold by" required><Input value={seller} maxLength={100} disabled={lockSeller} onChange={(_, data) => setSeller(data.value)} /></Field><Field label="Payment"><Dropdown value={paymentLabel(method)} selectedOptions={[method]} onOptionSelect={(_, data) => setMethod(data.optionValue)}>{paymentOptions.map(([value, label]) => <Option key={value} value={value}>{label}</Option>)}</Dropdown></Field></>;
+  const stepContent = step === 0
+    ? <ProductSelectionPanel open={open} products={products} defaultProduct={defaultProduct} onAdd={addProduct} onAddProduct={onAddProduct} />
+    : step === 1
+    ? <div className="sale-flow-step"><div className="dialog-intro"><Text>Set quantities and price mode</Text><span>Use cartons, pieces, or items. Cartons always use the wholesale carton price.</span></div><div className="cart-lines">{saleLines}</div></div>
+    : step === 2
+    ? <div className="sale-flow-step"><div className="dialog-intro"><Text>Customer and payment</Text><span>Choose who is buying and how the invoice is paid.</span></div><div className="invoice-fields">{invoiceFields}</div>{creditNeedsCustomer ? <Text className="form-guidance-error" role="status">Choose or enter a named customer before using pay later.</Text> : null}<div className="cart-total"><span>Invoice total</span><strong>{money(total)}</strong></div></div>
+    : <SaleReview cart={cart} products={products} customer={customer} seller={seller} method={method} total={total} />;
+  const continueDisabled = step === 0 ? !cart.length : step === 1 ? !cartIsValid : !cartIsValid || creditNeedsCustomer || !seller.trim();
+  const nextStep = () => { if (!continueDisabled) setStep((current) => Math.min(3, current + 1)); };
+
+  return <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}><DialogSurface className={page ? "transaction-dialog route-form-dialog" : "transaction-dialog"}><DialogBody><EntryDialogTitle page={page} title={title} onClose={() => onOpenChange(false)} /><DialogContent><StepFlow steps={["Products", "Quantities", "Customer", "Review"]} current={step} /><div className="pos-layout sale-pos-layout">{stepContent}</div></DialogContent><DialogActions><Button appearance="secondary" disabled={submitting} onClick={() => step ? setStep((current) => current - 1) : onOpenChange(false)}>{step ? "Back" : "Cancel"}</Button>{step < 3 ? <Button appearance="primary" disabled={continueDisabled || submitting} onClick={nextStep}>Continue</Button> : <Button appearance="primary" disabled={continueDisabled || submitting} onClick={complete}>{submitting ? "Saving invoice" : submitLabel}</Button>}</DialogActions></DialogBody></DialogSurface></Dialog>;
 }
 
 export function EnhancedSaleDialog(props) {

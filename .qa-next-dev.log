@@ -1,0 +1,12 @@
+
+> bismillah-g-traders@0.1.0 dev
+> next dev
+
+▲ Next.js 16.2.10 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://192.168.1.5:3000
+- Environments: .env.local
+✓ Ready in 1426ms
+
+ GET / 200 in 4.8s (next.js: 565ms, application-code: 4.2s)
+ GET / 200 in 2.2s (next.js: 157ms, application-code: 2.0s)
